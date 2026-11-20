@@ -26,7 +26,7 @@ Do not claim CSES acceptance unless a submission was actually accepted.
 
 ## Tooling and repository changes
 
-Use `tooling` for build scripts, CMake helpers, Make/Just recipes, downloaders,
+Use `tooling` for build scripts, CMake helpers, Just recipes, downloaders,
 initialization, credential loading, and their tests:
 
 - `feat(tooling): restore missing tests after cloning`
@@ -43,6 +43,19 @@ Use `repo` for repository-wide documentation, policy, and housekeeping:
 Choose the type by the purpose of the change, not just its file extension. For
 example, a CMake bug fix is `fix(tooling)`, not `chore(repo)`.
 
+## Solution variants
+
+Keep source files flat: `problems/<id>/main.cpp` and named standalone
+implementations at `problems/<id>/<name>.cpp`. Helper files may live in a separate
+subfolder. Select explicitly with `just v=<name> ...` (or `variant=<name>`).
+With no selector, use the per-problem `CSES_DEFAULT_VARIANT` CMake setting, or
+`main.cpp` if unset. `just set-main <id> <name>` changes only that metadata, never
+source contents. Explicit `v=main` always refers to the physical `main.cpp`.
+Use the selected variant when building/testing a change;
+testing `main.cpp` does not validate a different implementation. Never silently
+fall back to the default when a requested variant is missing. Statements and
+local test inputs/expected outputs remain shared.
+
 ## Commit boundaries and checks
 
 - Keep solution changes separate from tooling changes. Stage related files
@@ -50,6 +63,6 @@ example, a CMake bug fix is `fix(tooling)`, not `chore(repo)`.
 - Problem folders are discovered automatically. A problem commit only needs its
   own folder; do not edit `problems/CMakeLists.txt` to register individual IDs.
 - Run the relevant checks before committing: `just test <id>` for a solution,
-  and `just check` (or `make check`) for tooling. Tests live in `tests/`.
+  and `just check` for tooling. Tests live in `tests/`.
 - Never commit `.env`, credentials, downloaded test cases, or build artifacts.
 - Do not create commits or push unless the user requests it.

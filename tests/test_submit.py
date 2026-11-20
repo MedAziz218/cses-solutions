@@ -38,7 +38,7 @@ class SubmitTests(unittest.TestCase):
         stack.enter_context(patch("sys.argv", ["submit.py", "1068"]))
         stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
         stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
-        self.tests = stack.enter_context(patch.object(submit.subprocess, "run"))
+        self.tests = stack.enter_context(patch.object(submit, "build_solution"))
         self.credentials = stack.enter_context(patch.object(submit, "get_credentials", return_value=("dummy", "dummy")))
         self.session = stack.enter_context(patch.object(add_problem, "authenticated_session"))
         self.session.return_value.open.return_value.__enter__.return_value.read.return_value = FORM.encode()
@@ -67,8 +67,51 @@ class SubmitTests(unittest.TestCase):
             self.assertEqual(self.upload.call_args.args[-1], self.source.read_bytes())
             self.assertEqual(self.upload.call_args.args[-2]["option"], "C++17")
 
+    def test_named_variant_tests_and_uploads_the_same_source(self):
+        variant = self.source.parent / "rows.cpp"
+        variant.write_text("// Exact named source\nint main() {}\n")
+        with patch("sys.argv", ["submit.py", "1068", "--variant", "rows"]), \
+                patch("builtins.input", return_value="yes"), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(submit.main(), 0)
+        self.assertEqual(self.tests.call_args.args[1].name, "rows")
+        self.assertEqual(self.tests.call_args.kwargs, {"test": True})
+        self.assertEqual(self.upload.call_args.args[-1], variant.read_bytes())
+        self.assertIn("Variant: rows", output.getvalue())
+        self.assertIn(str(variant), output.getvalue())
+
+    def test_submission_uses_saved_default(self):
+        variant = self.source.parent / "rows.cpp"
+        variant.write_text("// Saved default\nint main() {}\n")
+        (self.source.parent / "CMakeLists.txt").write_text('set(CSES_DEFAULT_VARIANT "rows")\n')
+        with patch("builtins.input", return_value="yes"), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(submit.main(), 0)
+        self.assertEqual(self.tests.call_args.args[1].name, "rows")
+        self.assertEqual(self.upload.call_args.args[-1], variant.read_bytes())
+        self.assertIn("Variant: rows", output.getvalue())
+        self.assertIn(str(variant), output.getvalue())
+        self.assertEqual(self.source.read_text(), "int main() {}\n")
+
+    def test_missing_variant_does_not_test_or_upload_default(self):
+        with patch("sys.argv", ["submit.py", "1068", "--variant", "missing"]), \
+                patch("builtins.input") as confirmation:
+            self.assertEqual(submit.main(), 1)
+        self.tests.assert_not_called()
+        confirmation.assert_not_called()
+        self.session.assert_not_called()
+        self.upload.assert_not_called()
+
+    def test_default_submission_stays_main_when_variants_exist(self):
+        variant = self.source.parent / "rows.cpp"
+        variant.write_text("// Alternative\n")
+        with patch("builtins.input", return_value="yes"):
+            self.assertEqual(submit.main(), 0)
+        self.assertEqual(self.tests.call_args.args[1].name, "main")
+        self.assertEqual(self.upload.call_args.args[-1], self.source.read_bytes())
+
     def test_failed_local_tests_prevent_submission(self):
-        self.tests.side_effect = subprocess.CalledProcessError(1, "make")
+        self.tests.side_effect = subprocess.CalledProcessError(1, "cmake")
         with patch("builtins.input") as confirm:
             self.assertEqual(submit.main(), 1)
         confirm.assert_not_called()
@@ -85,9 +128,7 @@ class SubmitTests(unittest.TestCase):
     def test_always_runs_all_cases(self):
         with patch.dict("os.environ", {"CSES_TEST_CASES": "3"}), patch("builtins.input", return_value=""):
             submit.main()
-        args, kwargs = self.tests.call_args
-        self.assertIn("CASE=", args[0])
-        self.assertNotIn("CSES_TEST_CASES", kwargs["env"])
+        self.assertEqual(self.tests.call_args.kwargs, {"test": True})
 
     def test_changed_form_stops_upload(self):
         self.session.return_value.open.return_value.__enter__.return_value.read.return_value = b"Login required"

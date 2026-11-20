@@ -16,6 +16,7 @@ import urllib.request
 import zipfile
 
 from cses_config import get_credentials
+from variants import available_variants
 
 BASE_URL = "https://cses.fi"
 ROOT = Path(__file__).resolve().parents[1]
@@ -273,7 +274,7 @@ def main():
 
     destination = ROOT / "problems" / args.problem_id
     if args.tests_only:
-        if not (destination / "main.cpp").is_file():
+        if not destination.is_dir() or not available_variants(destination):
             parser.error(f"No existing problem at {destination}")
     elif destination.exists():
         parser.error(f"{destination} already exists; refusing to overwrite your work")
@@ -297,9 +298,8 @@ def main():
                 raise ValueError("Problem directory appeared during download; refusing to overwrite.")
             staged.rename(destination)
         print(f"Created {destination} with statement.md, {count} official tests, and an empty main.cpp.")
-        print("Configure: cmake -S . -B build")
-        print(f"Build:     cmake --build build --target problem_{args.problem_id}")
-        print(f"Test:      cmake --build build --target test_{args.problem_id}")
+        print(f"Build:     just build {args.problem_id}")
+        print(f"Test:      just test {args.problem_id}")
         return 0
     except urllib.error.HTTPError as exc:
         print(f"Error: CSES returned HTTP {exc.code}; check the problem ID and access.", file=sys.stderr)

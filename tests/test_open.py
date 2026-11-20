@@ -53,6 +53,41 @@ class OpenProblemTests(unittest.TestCase):
             self.assertEqual(open_problem.main(), 0)
             run.assert_called_once_with(["vim", "-n", str(source)], cwd=self.root)
 
+    def test_open_named_variant(self):
+        source = self.root / "problems/1069/rows.cpp"
+        source.parent.mkdir(parents=True)
+        source.write_text("// Named solution\n")
+        (source.parent / "main.cpp").write_text("// Default solution\n")
+        with patch("sys.argv", ["open_problem.py", "1069", "--variant", "rows", "--editor", "vim"]), \
+                patch.object(open_problem.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            self.assertEqual(open_problem.main(), 0)
+            run.assert_called_once_with(["vim", str(source)], cwd=self.root)
+
+    def test_open_uses_saved_default_without_copying_main(self):
+        folder = self.root / "problems/1069"
+        folder.mkdir(parents=True)
+        (folder / "main.cpp").write_text("// Original\n")
+        (folder / "rows.cpp").write_text("// Named solution\n")
+        (folder / "CMakeLists.txt").write_text('set(CSES_DEFAULT_VARIANT "rows")\n')
+        with patch("sys.argv", ["open_problem.py", "1069", "--editor", "vim"]), \
+                patch.object(open_problem.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            self.assertEqual(open_problem.main(), 0)
+            run.assert_called_once_with(["vim", str(folder / "rows.cpp")], cwd=self.root)
+        self.assertEqual((folder / "main.cpp").read_text(), "// Original\n")
+
+    def test_missing_variant_does_not_open_default(self):
+        folder = self.root / "problems/1069"
+        folder.mkdir(parents=True)
+        (folder / "main.cpp").write_text("// Default\n")
+        with patch("sys.argv", ["open_problem.py", "1069", "--variant", "missing"]), \
+                patch.object(open_problem.subprocess, "run") as run, \
+                contextlib.redirect_stderr(io.StringIO()) as errors:
+            self.assertEqual(open_problem.main(), 1)
+            self.assertIn("Available variants: main", errors.getvalue())
+            run.assert_not_called()
+
     def test_missing_problem_does_not_launch_editor(self):
         with patch("sys.argv", ["open_problem.py", "1069"]), \
                 patch.object(open_problem.subprocess, "run") as run, \

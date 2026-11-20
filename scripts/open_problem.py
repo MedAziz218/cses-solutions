@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Open a problem's main.cpp in a configurable editor."""
+"""Open a problem's default or named solution in a configurable editor."""
 
 import argparse
 import os
@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 from cses_config import read_dotenv
+from variants import resolve_solution, selected_variant
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -28,17 +29,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("problem_id")
     parser.add_argument("--editor", help="editor command, e.g. 'vim' or 'code --wait'")
+    parser.add_argument("--variant", "-v", default="", help="override the saved default (or main.cpp when unset)")
     args = parser.parse_args()
     if not re.fullmatch(r"[1-9][0-9]*", args.problem_id):
         parser.error("problem_id must be a positive integer")
-    source = ROOT / "problems" / args.problem_id / "main.cpp"
-    if not source.is_file():
-        print(f"Problem not found: {source}. Add it first with just add {args.problem_id}.", file=sys.stderr)
-        return 1
     try:
+        solution = resolve_solution(ROOT, args.problem_id, selected_variant(args.variant))
         command = editor_command(args.editor)
         # No shell evaluation; editor arguments and file paths stay separate.
-        return subprocess.run(command + [str(source)], cwd=ROOT).returncode
+        return subprocess.run(command + [str(solution.source)], cwd=ROOT).returncode
     except FileNotFoundError:
         print("Editor executable not found. Set CSES_EDITOR in .env or pass --editor.", file=sys.stderr)
     except (OSError, ValueError) as exc:

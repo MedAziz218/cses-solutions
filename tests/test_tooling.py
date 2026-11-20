@@ -1,4 +1,4 @@
-"""Offline tooling checks. Run with just check or make check."""
+"""Offline tooling checks. Run with just check."""
 
 import contextlib
 import io
@@ -103,6 +103,22 @@ class AddProblemTests(unittest.TestCase):
                     add_problem.main()
                 self.assertEqual(download.call_count, 1)
 
+    def test_tests_only_restores_variant_only_problem(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "problems/1234/rows.cpp"
+            source.parent.mkdir(parents=True)
+            source.write_text("// Existing variant\n")
+            data = archive({"1.in": "3\n", "1.out": "answer\n"})
+            with patch.object(add_problem, "ROOT", root), \
+                    patch.object(add_problem, "download_tests", return_value=data), \
+                    patch("sys.argv", ["add_problem.py", "1234", "dummy", "dummy", "--tests-only"]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(add_problem.main(), 0)
+            self.assertEqual(source.read_text(), "// Existing variant\n")
+            self.assertFalse((source.parent / "main.cpp").exists())
+            self.assertTrue(add_problem.has_tests(source.parent))
+
     def test_restore_tests_preserves_sources_and_existing_tests(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp) / "1234"
@@ -141,7 +157,7 @@ class InitTests(unittest.TestCase):
             with patch.object(add_problem, "ROOT", root), \
                     patch.object(add_problem, "download_tests", return_value=data) as download, \
                     patch.object(init_project, "get_credentials", return_value=("dummy", "dummy")) as password, \
-                    patch.object(init_project.subprocess, "run") as configure, \
+                    patch.object(init_project, "configure") as configure, \
                     patch("sys.argv", ["init.py", "dummy"]), \
                     contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(init_project.main(), 0)
@@ -151,11 +167,29 @@ class InitTests(unittest.TestCase):
                 self.assertEqual(configure.call_count, 2)
                 self.assertEqual((folder / "main.cpp").read_text(), "my solution")
 
+    def test_init_finds_variant_only_problems(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "problems/1234/rows.cpp"
+            source.parent.mkdir(parents=True)
+            source.write_text("// Existing variant\n")
+            data = archive({"1.in": "3\n", "1.out": "answer\n"})
+            with patch.object(add_problem, "ROOT", root), \
+                    patch.object(add_problem, "download_tests", return_value=data) as download, \
+                    patch.object(init_project, "get_credentials", return_value=("dummy", "dummy")), \
+                    patch.object(init_project, "configure"), \
+                    patch("sys.argv", ["init.py"]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(init_project.main(), 0)
+                download.assert_called_once_with("1234", "dummy", "dummy")
+            self.assertTrue(add_problem.has_tests(source.parent))
+            self.assertEqual(source.read_text(), "// Existing variant\n")
+
     def test_empty_repo_needs_no_credentials(self):
         with tempfile.TemporaryDirectory() as temp, \
                 patch.object(add_problem, "ROOT", Path(temp)), \
                 patch.object(init_project, "get_credentials") as password, \
-                patch.object(init_project.subprocess, "run") as configure, \
+                patch.object(init_project, "configure") as configure, \
                 patch("sys.argv", ["init.py"]), \
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(init_project.main(), 0)

@@ -7,6 +7,9 @@ import re
 import subprocess
 import sys
 
+from build_problem import build_solution
+from variants import resolve_solution, selected_variant
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -41,14 +44,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("problem_id")
     parser.add_argument("cases", nargs="?", default="", help="e.g. 2,3 or 2-9 or 1,3-5")
+    parser.add_argument("--variant", "-v", default="", help="override the saved default (or main.cpp when unset)")
     args = parser.parse_args()
     if not re.fullmatch(r"[1-9][0-9]*", args.problem_id):
         parser.error("problem_id must be a positive integer")
     try:
         inputs = select_inputs(ROOT / "problems" / args.problem_id, args.cases) if args.cases else []
-        subprocess.run(["make", "--no-print-directory", "build", f"ID={args.problem_id}"],
-                       cwd=ROOT, check=True)
-        command = [str(ROOT / "build" / "problems" / args.problem_id / f"problem_{args.problem_id}")]
+        solution = resolve_solution(ROOT, args.problem_id, selected_variant(args.variant))
+        build_solution(ROOT, solution)
+        command = [str(solution.binary)]
         if not inputs:
             return subprocess.run(command, cwd=ROOT).returncode
         for path in inputs:

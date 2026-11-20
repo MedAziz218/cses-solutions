@@ -1,4 +1,4 @@
-"""Exercise Make's run shortcut with a temporary echo program, not real solutions."""
+"""Exercise Just's run shortcut with a temporary echo program, not real solutions."""
 
 from pathlib import Path
 import os
@@ -16,14 +16,17 @@ class RunTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        shutil.copyfile(ROOT / "Makefile", self.root / "Makefile")
+        shutil.copyfile(ROOT / "justfile", self.root / "justfile")
         (self.root / "scripts").mkdir()
         shutil.copyfile(ROOT / "scripts/run_problem.py", self.root / "scripts/run_problem.py")
+        shutil.copyfile(ROOT / "scripts/variants.py", self.root / "scripts/variants.py")
+        shutil.copyfile(ROOT / "scripts/build_problem.py", self.root / "scripts/build_problem.py")
         (self.root / "CMakeLists.txt").write_text(
             "cmake_minimum_required(VERSION 3.16)\n"
             "project(RunFixture NONE)\nadd_custom_target(problem_1234)\n")
         inputs = self.root / "problems/1234/in"
         inputs.mkdir(parents=True)
+        (inputs.parent / "main.cpp").write_text("// Echo fixture\n")
         (inputs / "2.txt").write_text("selected input\n")
         for number in range(3, 10):
             (inputs / f"{number}.txt").write_text(f"input {number}\n")
@@ -33,9 +36,9 @@ class RunTests(unittest.TestCase):
         binary.symlink_to(shutil.which("cat"))
 
     def run_problem(self, case=None, stdin=""):
-        command = ["make", "--no-print-directory", "run", "ID=1234"]
+        command = ["just", "run", "1234"]
         if case is not None:
-            command.append("CASE=" + case)
+            command.append(case)
         return subprocess.run(command, cwd=self.root, input=stdin,
                               capture_output=True, text=True)
 
@@ -115,9 +118,16 @@ class IncrementalBuildTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        shutil.copyfile(ROOT / "Makefile", self.root / "Makefile")
+        shutil.copyfile(ROOT / "justfile", self.root / "justfile")
         (self.root / "scripts").mkdir()
         shutil.copyfile(ROOT / "scripts/run_problem.py", self.root / "scripts/run_problem.py")
+        shutil.copyfile(ROOT / "scripts/variants.py", self.root / "scripts/variants.py")
+        shutil.copyfile(ROOT / "scripts/build_problem.py", self.root / "scripts/build_problem.py")
+        (self.root / "cmake").mkdir()
+        shutil.copyfile(ROOT / "cmake/problem_variants.cmake", self.root / "cmake/problem_variants.cmake")
+        default = self.root / "problems/1234"
+        default.mkdir(parents=True)
+        (default / "main.cpp").write_text("// Source is defined by the root CMake fixture\n")
         self.cmake = self.root / "CMakeLists.txt"
         self.cmake.write_text(
             'cmake_minimum_required(VERSION 3.16)\nproject(IncrementalFixture CXX)\n'
@@ -133,44 +143,44 @@ class IncrementalBuildTests(unittest.TestCase):
         self.object = self.root / "build/CMakeFiles/problem_1234.dir/main.cpp.o"
         self.cache = self.root / "build/CMakeCache.txt"
 
-    def make(self, *args):
-        result = subprocess.run(["make", "--no-print-directory", *args], cwd=self.root,
+    def just(self, *args):
+        result = subprocess.run(["just", *args], cwd=self.root,
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout + result.stderr
 
     def test_unchanged_run_does_not_configure_compile_or_link(self):
-        first = self.make("run", "ID=1234")
+        first = self.just("run", "1234")
         self.assertIn("RUN_FIXTURE_CONFIGURE", first)
         paths = (self.binary, self.object, self.cache)
         timestamps = [path.stat().st_mtime_ns for path in paths]
-        second = self.make("run", "ID=1234")
+        second = self.just("run", "1234")
         self.assertNotIn("RUN_FIXTURE_CONFIGURE", second)
         self.assertNotIn("Building CXX", second)
         self.assertNotIn("Linking CXX", second)
         self.assertEqual(timestamps, [path.stat().st_mtime_ns for path in paths])
 
     def test_source_and_header_changes_rebuild(self):
-        self.make("run", "ID=1234")
+        self.just("run", "1234")
         for path in (self.source, self.header):
             with self.subTest(path=path.name):
                 previous = self.object.stat().st_mtime_ns
                 time.sleep(0.02)
                 path.write_text(path.read_text() + "\n// changed\n")
-                output = self.make("run", "ID=1234")
+                output = self.just("run", "1234")
                 self.assertNotIn("RUN_FIXTURE_CONFIGURE", output)
                 self.assertGreater(self.object.stat().st_mtime_ns, previous)
 
     def test_cmake_changes_regenerate_automatically(self):
-        self.make("run", "ID=1234")
+        self.just("run", "1234")
         time.sleep(0.02)
         self.cmake.write_text(self.cmake.read_text() + "\n# changed configuration\n")
-        output = self.make("run", "ID=1234")
+        output = self.just("run", "1234")
         self.assertIn("RUN_FIXTURE_CONFIGURE", output)
 
     def test_new_problem_targets_are_available_without_manual_configure(self):
         problems = self.root / "problems"
-        problems.mkdir()
+        problems.mkdir(exist_ok=True)
         registry = problems / "CMakeLists.txt"
         shutil.copyfile(ROOT / "problems/CMakeLists.txt", registry)
         original_registry = registry.read_text()
@@ -181,7 +191,7 @@ class IncrementalBuildTests(unittest.TestCase):
             (ignored / "CMakeLists.txt").write_text('message(FATAL_ERROR "Should be ignored")\n')
             if name == "5678-not-a-problem":
                 (ignored / "main.cpp").write_text("// Not a numeric folder\n")
-        self.make("run", "ID=1234")
+        self.just("run", "1234")
         time.sleep(0.02)
         problem = problems / "5678"
         problem.mkdir()
@@ -192,28 +202,28 @@ class IncrementalBuildTests(unittest.TestCase):
         (problem / "main.cpp").write_text("// Complete problem folder\n")
         # Simulate copying a problem whose files predate the configured build.
         os.utime(problem / "CMakeLists.txt", (1, 1))
-        output = self.make("test", "ID=5678")
+        output = self.just("test", "5678")
         self.assertIn("RUN_FIXTURE_CONFIGURE", output)
         self.assertIn("NEW_PROBLEM_TEST", output)
-        repeated = self.make("test", "ID=5678")
+        repeated = self.just("test", "5678")
         self.assertNotIn("RUN_FIXTURE_CONFIGURE", repeated)
         self.assertIn("NEW_PROBLEM_TEST", repeated)
-        self.make("build", "ID=5678")
+        self.just("build", "5678")
         self.assertEqual(registry.read_text(), original_registry)
         shutil.rmtree(problem)
-        removed = self.make("run", "ID=1234")
+        removed = self.just("run", "1234")
         self.assertIn("RUN_FIXTURE_CONFIGURE", removed)
-        self.assertNotIn("RUN_FIXTURE_CONFIGURE", self.make("run", "ID=1234"))
+        self.assertNotIn("RUN_FIXTURE_CONFIGURE", self.just("run", "1234"))
 
     def test_clean_and_distclean_recover(self):
-        self.make("run", "ID=1234")
-        self.make("clean")
+        self.just("run", "1234")
+        self.just("clean")
         self.assertFalse(self.binary.exists())
-        self.make("run", "ID=1234")
+        self.just("run", "1234")
         self.assertTrue(self.binary.is_file())
-        self.make("distclean")
+        self.just("distclean")
         self.assertFalse(self.cache.exists())
-        output = self.make("run", "ID=1234")
+        output = self.just("run", "1234")
         self.assertIn("RUN_FIXTURE_CONFIGURE", output)
         self.assertTrue(self.binary.is_file())
 

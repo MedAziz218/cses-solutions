@@ -9,21 +9,23 @@ import urllib.error
 import zipfile
 
 import add_problem
+from build_problem import configure
 from cses_config import get_credentials
+from variants import available_variants
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("username", nargs="?", help="CSES username; prompted only if tests are missing")
     args = parser.parse_args()
-    missing_tools = [tool for tool in ("cmake", "c++", "make") if not shutil.which(tool)]
+    missing_tools = [tool for tool in ("cmake", "c++") if not shutil.which(tool)]
     if missing_tools:
         print("Install these prerequisites first: " + ", ".join(missing_tools), file=sys.stderr)
         return 1
 
     root = add_problem.ROOT
-    folders = sorted(path.parent for path in (root / "problems").glob("*/main.cpp")
-                     if path.parent.name.isdigit())
+    folders = sorted(folder for folder in (root / "problems").glob("*")
+                     if folder.is_dir() and folder.name.isdigit() and available_variants(folder))
     missing = [folder for folder in folders if not add_problem.has_tests(folder)]
     try:
         if missing:
@@ -36,8 +38,8 @@ def main():
         else:
             print("No missing test sets; no login needed.", flush=True)
         print(f"Skipped {len(folders) - len(missing)} existing test sets.", flush=True)
-        subprocess.run(["cmake", "-S", str(root), "-B", str(root / "build")], check=True)
-        print("Ready. Use make / just to build, or just test ID to test a problem.")
+        configure(root)
+        print("Ready. Use just to build, or just test ID to test a problem.")
         return 0
     except urllib.error.HTTPError as exc:
         print(f"Error: CSES returned HTTP {exc.code}; check your account and problem access.", file=sys.stderr)

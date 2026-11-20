@@ -1,62 +1,101 @@
-# Run `just` to build everything, or `just help` for shortcuts.
-default:
-    @make --no-print-directory
+set positional-arguments
 
+variant := ""
+v := ""
+jobs := "2"
+export CSES_VARIANT := variant
+export CSES_V := v
+export CSES_JOBS := jobs
+
+# Build all solutions when no recipe is specified.
+[private]
+default: build
+
+# Show available commands.
 help:
     @just --list
 
-# Restore missing tests and configure after cloning; credentials prompted if needed
-init username="":
-    @make --no-print-directory init USERNAME="{{username}}"
-
-# Restore tests for one existing problem without changing its solution
-download-tests id username="":
-    @make --no-print-directory download-tests ID="{{id}}" USERNAME="{{username}}"
-
-# Build all problems, or one: just build 1070
+# Build all solutions, or one: just v=rows build 1072
+[group('solutions')]
 build id="":
-    @make --no-print-directory build ID="{{id}}"
+    @python3 scripts/build_problem.py build "$1"
 
-# Test all cases, or select cases: just test 1068 3 / just test 1068 1,3,7
+# Test all cases, or a comma-separated list: just test 1068 1,3
+[group('solutions')]
 test id cases="":
-    @make --no-print-directory test ID="{{id}}" CASE="{{cases}}"
+    @python3 scripts/build_problem.py test "$1" "$2"
 
-# Build and test every problem (unsolved starters will fail)
+# Test the default solution for every problem.
+[group('solutions')]
 test-all:
-    @make --no-print-directory test-all
+    @python3 scripts/build_problem.py test-all
 
-# Run with stdin or input selections: just run 1069 / just run 1069 2,3,5-9
-run id case="":
-    @make --no-print-directory run ID="{{id}}" CASE="{{case}}"
+# Run with stdin or selected inputs: just run 1069 2,3,5-9
+[group('solutions')]
+run id cases="":
+    @python3 scripts/run_problem.py "$1" "$2"
 
-# Open main.cpp; override the editor with: just open 1069 vim
+# Open the selected source, optionally using a different editor.
+[group('solutions')]
 open id editor="":
-    @make --no-print-directory open ID="{{id}}" OPEN_WITH="{{editor}}"
+    @python3 scripts/open_problem.py "$1" --editor="$2"
 
-# Run all local tests, then submit to CSES only after default-no confirmation
+# Test and submit only after confirmation (default: no).
+[group('solutions')]
 submit id username="":
-    @make --no-print-directory submit ID="{{id}}" USERNAME="{{username}}"
+    @python3 scripts/submit.py "$1" "$2"
 
-# Download tests and create an empty starter; uses .env or prompts
+# Download a problem, tests, and a starter.
+[group('problems')]
 add id username="":
-    @make --no-print-directory add ID="{{id}}" USERNAME="{{username}}"
+    @python3 scripts/add_problem.py "$1" "$2"
 
-# Run offline tooling tests (not problem solution tests)
-check:
-    @make --no-print-directory check
+# Restore tests for an existing problem.
+[group('problems')]
+download-tests id username="":
+    @python3 scripts/add_problem.py "$1" "$2" --tests-only
 
-# Configure CMake without building
-configure:
-    @make --no-print-directory configure
+# Create a named standalone starter.
+[group('problems')]
+add-variant id name:
+    @python3 scripts/variants.py add "$1" "$2"
 
-# List available problem IDs
+# List variants and mark the saved default.
+[group('problems')]
+list-variants id:
+    @python3 scripts/variants.py list "$1"
+
+# Save the default variant without modifying sources.
+[group('problems')]
+set-main id name:
+    @python3 scripts/variants.py set-main "$1" "$2"
+
+# List available problem IDs.
+[group('problems')]
 list:
-    @make --no-print-directory list
+    @python3 scripts/build_problem.py list
 
-# Remove compiled outputs, keeping CMake configuration
+# Restore missing tests and configure a fresh checkout.
+[group('maintenance')]
+init username="":
+    @python3 scripts/init.py "$1"
+
+# Run offline tooling tests.
+[group('maintenance')]
+check:
+    @python3 -m unittest discover -s tests -t . -v
+
+# Force CMake configuration without building.
+[group('maintenance')]
+configure:
+    @python3 scripts/build_problem.py configure
+
+# Remove compiled outputs and test results.
+[group('maintenance')]
 clean:
-    @make --no-print-directory clean
+    @python3 scripts/build_problem.py clean
 
-# Remove the entire build directory
+# Remove the entire build directory.
+[group('maintenance')]
 distclean:
-    @make --no-print-directory distclean
+    @python3 scripts/build_problem.py distclean

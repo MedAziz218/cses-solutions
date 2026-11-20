@@ -4,7 +4,6 @@
 import argparse
 import hashlib
 from html.parser import HTMLParser
-import os
 from pathlib import Path
 import re
 import subprocess
@@ -16,6 +15,8 @@ import uuid
 
 import add_problem
 from cses_config import get_credentials
+from build_problem import build_solution
+from variants import resolve_solution, selected_variant
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE_URL = add_problem.BASE_URL
@@ -107,24 +108,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("problem_id")
     parser.add_argument("username", nargs="?", help="defaults to environment/.env or prompt")
+    parser.add_argument("--variant", "-v", default="", help="override the saved default (or main.cpp when unset)")
     args = parser.parse_args()
     if not re.fullmatch(r"[1-9][0-9]*", args.problem_id):
         parser.error("problem_id must be a positive integer")
-    source_path = ROOT / "problems" / args.problem_id / "main.cpp"
-    if not source_path.is_file():
-        parser.error(f"No solution at {source_path}")
-
     uploading = False
     try:
+        solution = resolve_solution(ROOT, args.problem_id, selected_variant(args.variant))
+        source_path = solution.source
         source = source_path.read_bytes()
-        # Do not let a caller's CASE selection skip any local tests.
-        env = os.environ.copy()
-        env.pop("CSES_TEST_CASES", None)
-        subprocess.run(["make", "--no-print-directory", "test", f"ID={args.problem_id}", "CASE="],
-                       cwd=ROOT, env=env, check=True)
+        # Submission must run all cases for the exact selected source.
+        build_solution(ROOT, solution, test=True)
         if source_path.read_bytes() != source:
             raise ValueError("Solution changed during testing; rerun submit to test the current file.")
-        print(f"\nProblem: {args.problem_id}\nSource: {source_path}\nCompiler: C++17")
+        print(f"\nProblem: {args.problem_id}\nVariant: {solution.name}\nSource: {source_path}\nCompiler: C++17")
         print(f"SHA-256: {hashlib.sha256(source).hexdigest()}")
         if input("Submit to CSES? [y/N] ").strip().lower() not in {"y", "yes"}:
             print("Cancelled; nothing submitted.")

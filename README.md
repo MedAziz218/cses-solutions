@@ -9,7 +9,8 @@ incrementally. Solutions and statements are committed; official test cases stay 
 problems/
 ├── CMakeLists.txt          # Automatic problem discovery
 ├── 1068/
-│   ├── main.cpp            # Solution to submit
+│   ├── main.cpp            # Default solution
+│   ├── rows.cpp            # Optional standalone variant, with its own main()
 │   ├── statement.md        # Problem statement, limits, and examples
 │   ├── CMakeLists.txt
 │   ├── in/                 # Local test inputs (*.txt), ignored by Git
@@ -17,21 +18,24 @@ problems/
 └── ...
 scripts/
 ├── add_problem.py          # Creates a starter or restores tests only
+├── build_problem.py        # Shared incremental CMake commands
 ├── init.py                 # Fresh-clone setup
 ├── cses_config.py          # Local credential loading
 ├── open_problem.py         # Configurable editor shortcut
 ├── run_problem.py          # Stdin or selected test inputs
+├── variants.py             # Create, list, and resolve named solutions
 └── submit.py               # Confirmed C++17 submission
 tests/
 ├── __init__.py             # Test discovery setup
 ├── test_open.py            # Editor shortcut checks
 ├── test_run.py             # Stdin and test-file run checks
 ├── test_submit.py          # Submission checks (mocked uploads)
-└── test_tooling.py         # Other offline regression checks
+├── test_tooling.py         # Other offline regression checks
+└── test_variants.py        # Variant selection and build integration
 cmake/
+├── problem_variants.cmake  # Automatic named targets
 └── test_runner.cmake       # Shared test runner
 CMakeLists.txt
-Makefile
 justfile
 ```
 
@@ -42,30 +46,35 @@ needs staging, even when other problems are pending.
 
 ## Shortcuts
 
-Run these from the project root. Requires CMake, a C++ compiler, Make, and
-optionally `just`. Both interfaces use the same build setup.
+Run these from the project root. Just is the command interface; CMake handles
+incremental builds. Use `just --list` to browse commands by group. To generate
+shell completions, run `just --completions bash` (or `zsh` or `fish`).
+Use `just jobs=4 build` to change build parallelism.
 
-| Action | Make | Just |
-| --- | --- | --- |
-| Initialize after cloning | `make init` | `just init` |
-| Restore one test set | `make download-tests ID=1068` | `just download-tests 1068` |
-| Build all | `make` | `just` |
-| Build one | `make build ID=1070` | `just build 1070` |
-| Build and test one | `make test ID=1070` | `just test 1070` |
-| Run one test case | `make test ID=1068 CASE=3` | `just test 1068 3` |
-| Run selected cases | `make test ID=1068 CASE=1,3,7` | `just test 1068 1,3,7` |
-| Test all | `make test-all` | `just test-all` |
-| Check tooling | `make check` | `just check` |
-| Build and run (stdin) | `make run ID=1070` | `just run 1070` |
-| Run with test input | `make run ID=1069 CASE=2` | `just run 1069 2` |
-| Run multiple inputs | `make run ID=1069 CASE=2,3,5-9` | `just run 1069 2,3,5-9` |
-| Open solution | `make open ID=1069` | `just open 1069` |
-| Submit after local tests | `make submit ID=1068` | `just submit 1068` |
-| Add problem | `make add ID=1071` | `just add 1071` |
-| List problems | `make list` | `just list` |
-| Remove compiled outputs | `make clean` | `just clean` |
-| Remove entire build directory | `make distclean` | `just distclean` |
-| Help | `make help` | `just help` |
+| Action | Command |
+| --- | --- |
+| Initialize after cloning | `just init` |
+| Restore one test set | `just download-tests 1068` |
+| Build all | `just` |
+| Build one | `just build 1070` |
+| Build and test one | `just test 1070` |
+| Run one test case | `just test 1068 3` |
+| Run selected cases | `just test 1068 1,3,7` |
+| Test all | `just test-all` |
+| Check tooling | `just check` |
+| Build and run (stdin) | `just run 1070` |
+| Run with test input | `just run 1069 2` |
+| Run multiple inputs | `just run 1069 2,3,5-9` |
+| Open solution | `just open 1069` |
+| Submit after local tests | `just submit 1068` |
+| Add problem | `just add 1071` |
+| Add named variant | `just add-variant 1072 rows` |
+| List variants | `just list-variants 1072` |
+| Set the default | `just set-main 1072 rows` |
+| List problems | `just list` |
+| Remove compiled outputs | `just clean` |
+| Remove entire build directory | `just distclean` |
+| Help | `just help` |
 
 Case names match input filenames: `3` selects `in/3.txt`, while `01` selects
 `in/01.txt`. A `.txt` suffix is optional. Unknown cases fail with an error;
@@ -86,12 +95,97 @@ or comma-separated lists.
 
 Explicit redirection still works: `just run 1070 < problems/1070/in/1.txt`.
 Builds are incremental: configuration runs automatically for a fresh build or
-when CMake definitions or the set of problem folders changes. Sources and
+when CMake definitions or the set of problem/variant files changes. Sources and
 headers use CMake's dependency tracking. An unchanged `run` checks the target but
 does not reconfigure, compile, or link. Use `just configure` when you explicitly
 want to force configuration.
 Building does not run tests. Test commands fail until your solution produces the
 expected output. Clean commands leave your sources and downloaded tests intact.
+
+## Multiple solutions to one problem
+
+Keep the source layout flat: `main.cpp` and named, independently submittable
+programs sit together in the problem folder. Every other validly named `.cpp`
+file at that level is a variant. Helper files can go in a separate subfolder;
+they are not discovered as standalone solutions.
+
+```bash
+just add-variant 1072 rows       # Empty starter, not a copy of main.cpp
+just list-variants 1072
+```
+
+This creates `problems/1072/rows.cpp` using the same starter template.
+It never overwrites existing files, needs no login, and changes no shared or
+per-problem CMake files. Names must start with a letter and contain only letters,
+digits, underscores, or hyphens. `main` is reserved for the default `main.cpp`.
+
+Choose a variant with a Just variable before the recipe. `v` is the short alias
+for `variant`:
+
+```bash
+just build 1072                         # main.cpp
+just variant=rows build 1072
+just v=rows run 1072                    # Named solution, stdin
+just v=rows run 1072 2-9                # Named solution, selected inputs
+just v=rows test 1072 1,3
+just v=rows open 1072                   # Opens rows.cpp
+just v=rows open 1072 vim
+just v=rows submit 1072                 # Tests and confirms this exact source
+```
+
+Default and error behavior is deliberate:
+
+- No selector uses the saved default, falling back to `main.cpp` only when no
+  default setting exists. Adding variants alone does not change the default.
+- Explicit `variant=main` / `v=main` always selects the actual `main.cpp`.
+- Without a saved default or `main.cpp`, commands error and list available
+  variants—even if there is only one. Select a name or save a default.
+- If the saved default's source is deleted, commands error instead of silently
+  switching to `main.cpp`.
+- Unknown names never fall back to another source.
+- Conflicting `variant` and `v` values are errors; matching values are allowed.
+
+### Change the default without touching source files
+
+```bash
+just set-main 1072 rows
+just run 1072                 # Now uses rows.cpp
+just v=main run 1072          # Still explicitly uses main.cpp
+just set-main 1072 main       # Restore main.cpp as the default
+```
+
+`set-main` validates that the source exists and atomically adds/updates one
+setting in that problem's `CMakeLists.txt`:
+
+```cmake
+set(CSES_DEFAULT_VARIANT "rows")
+```
+
+Nothing is copied, renamed, deleted, or backed up. `main.cpp` stays intact.
+The saved choice applies consistently to build, run, test, open, and submit;
+explicit `variant=` / `v=` overrides it for one command. `list-variants` marks
+the saved default. Changing to the already-selected default is a no-op.
+There is no prompt because no source is overwritten, and no automatic staging
+or committing. The per-problem setting can be committed with that solution.
+
+This is the workspace-command default. Direct CMake targets remain explicit:
+`problem_<id>` builds `main.cpp`, while `problem_<id>__<name>` builds the named
+variant. Prefer the Just commands to honor the saved default automatically.
+
+Each variant has its own executable and test-result files. Test inputs, expected
+outputs, statement, and write-up remain shared. Build/test messages identify the
+selected source. Submission confirmation shows its name, full path, and hash;
+the uploaded bytes are the same bytes that were tested.
+
+`just` without an ID builds all default and named solutions. `test-all`
+checks each problem's default, not every variant. A selector applies to every
+problem in `test-all`; a missing matching variant is an error rather than a
+silent fallback. Fresh-clone initialization also finds variant-only problems.
+
+The test runner still compares whitespace-normalized output to expected files.
+For constructive problems that allow different valid outputs, testing arbitrary
+variants correctly requires a problem-specific validity checker; selecting a
+variant does not change that limitation.
 
 ## Open a solution
 
@@ -99,9 +193,6 @@ expected output. Clean commands leave your sources and downloaded tests intact.
 just open 1069                  # Open problems/1069/main.cpp
 just open 1069 vim              # One-off override
 just open 1069 'code --wait'    # Editor arguments are supported
-# Make equivalents:
-make open ID=1069
-make open ID=1069 OPEN_WITH=vim
 ```
 
 Set a persistent local default in `.env`:
@@ -118,10 +209,10 @@ Missing problems are reported, not automatically created; no build/login is need
 
 ## Setup after cloning
 
-Prerequisites: a C++17 compiler available as `c++`, CMake 3.16+, Make, and
-Python 3.9+. `just` is optional. Install these with your system's package manager;
-there are no Python packages to install. An optional local `.env` avoids repeated
-credential prompts:
+Prerequisites: `just`, Python 3.9+, CMake 3.16+, a C++17 compiler available as
+`c++`, and the backend for your CMake generator (typically GNU Make or Ninja).
+There is no project Makefile and there are no Python packages to install. An
+optional local `.env` avoids repeated credential prompts:
 
 ```bash
 cp .env.example .env
@@ -136,12 +227,11 @@ command-line arguments, process environment, `.env`, then interactive prompts.
 You can omit the password from `.env` to keep using the hidden password prompt.
 
 ```bash
-make init
-# Or: just init
-make
+just init
+just
 ```
 
-You can also run `make init` / `just init` without a username; it prompts only
+You can also run `just init` without a username; it prompts only
 when tests are missing. Initialization checks for build tools, restores missing
 test sets for existing problems, and configures `build/`. It does not compile or
 run solutions. Credentials come from environment/`.env` or a hidden password
@@ -152,8 +242,7 @@ paired. It never changes solution, statement, or CMake source files, and refuses
 to overwrite differing local tests. Interrupted downloads can be retried. A
 repository with no problems needs no login.
 
-For offline build setup without downloading tests, use `make configure` or
-`just configure`. A test command fails with setup instructions if its tests are
+For offline build setup without downloading tests, use `just configure`. A test command fails with setup instructions if its tests are
 missing rather than silently passing.
 
 The repository can start with no problems. Add one using `just add ID USERNAME`
@@ -163,7 +252,6 @@ To restore tests for just one existing problem:
 
 ```bash
 just download-tests 1068 YOUR_USERNAME
-# Or: make download-tests ID=1068 USERNAME=YOUR_USERNAME
 # Or: python3 scripts/add_problem.py 1068 YOUR_USERNAME --tests-only
 ```
 
@@ -172,19 +260,18 @@ just download-tests 1068 YOUR_USERNAME
 ```bash
 just test 1068          # All cases (after adding the problem)
 just test 1068 1,3      # Selected cases
-# Or: make test ID=1068 CASE=1,3
 ```
 
 ## Submit a solution
 
 ```bash
 just submit 1068
-# Or: make submit ID=1068
 ```
 
-Currently supports `main.cpp` with C++17. The command runs **all** local tests,
-ignoring any case selection. Failed or missing tests stop submission. It then
-shows the source path and hash and asks:
+Currently supports C++17, using `main.cpp` by default or a selected named
+solution (`just v=rows submit 1072`). The command runs **all** local tests for
+that implementation, ignoring any case selection. Failed or missing tests stop
+submission. It then shows the variant, source path, and hash and asks:
 
 ```text
 Submit to CSES? [y/N]
@@ -211,7 +298,6 @@ creation, overwrite protection, and test-case selection:
 
 ```bash
 just check
-# Or: make check
 # Direct: python3 -m unittest discover -s tests -t . -p 'test_*.py' -v
 ```
 
@@ -249,8 +335,8 @@ python3 scripts/add_problem.py 1070 YOUR_USERNAME 'YOUR_PASSWORD'
 
 The script logs in, downloads official tests, saves the problem description as
 `problems/1070/statement.md`, creates `problems/1070/main.cpp` with no solution,
-without editing any shared CMake files. Numeric folders containing both
-`main.cpp` and `CMakeLists.txt` are discovered automatically. Existing problem
+without editing any shared CMake files. Numeric folders with a `CMakeLists.txt`
+and a default or named C++ solution are discovered automatically. Existing problem
 folders are never overwritten. The scripts never write credentials or login
 cookies to disk; an optional `.env` is created and maintained by you.
 The script works from any directory; run the following commands from this project's root:
