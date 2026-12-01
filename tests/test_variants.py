@@ -12,7 +12,7 @@ import zipfile
 
 import add_problem
 import variants
-from tests.helpers import EXE_SUFFIX
+from tests.helpers import EXE_SUFFIX, copy_project_config, workspace_env
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -152,8 +152,8 @@ class VariantIntegrationTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(prefix="cses-variant-test-")
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        for name in ("justfile", "CMakeLists.txt"):
-            shutil.copyfile(ROOT / name, self.root / name)
+        copy_project_config(self.root)
+        shutil.copyfile(ROOT / "CMakeLists.txt", self.root / "CMakeLists.txt")
         shutil.copytree(ROOT / "scripts", self.root / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copytree(ROOT / "cmake", self.root / "cmake")
         problems = self.root / "problems"
@@ -171,7 +171,7 @@ class VariantIntegrationTests(unittest.TestCase):
         (self.folder / "main.cpp").write_text(program("main"))
 
     def command(self, args, expect=0, stdin=""):
-        env = os.environ.copy()
+        env = workspace_env()
         for key in ("MAKEFLAGS", "MFLAGS", "VARIANT", "V", "CSES_TEST_CASES"):
             env.pop(key, None)
         result = subprocess.run(args, cwd=self.root, env=env, input=stdin,
@@ -316,9 +316,15 @@ class VariantIntegrationTests(unittest.TestCase):
         self.just("build", "1234")
         self.assertNotIn("utility", self.just("list-variants", "1234"))
 
-    def test_default_recipe_builds_all_variants(self):
+    def test_default_recipe_shows_help_without_building(self):
+        output = self.just()
+        self.assertIn("CSES workspace", output)
+        self.assertFalse((self.root / "build").exists())
+        self.assertFalse((self.root / ".env.local").exists())
+
+    def test_build_without_id_builds_all_variants(self):
         self.add_rows()
-        self.just()
+        self.just("build")
         self.assertTrue((self.root / ("build/problems/1234/problem_1234" + EXE_SUFFIX)).is_file())
         self.assertTrue((self.root / ("build/problems/1234/solutions/problem_1234__rows" + EXE_SUFFIX)).is_file())
 

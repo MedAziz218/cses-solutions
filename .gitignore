@@ -6,7 +6,8 @@
 # CMake builds and local generated files
 /build/
 
-# Python caches and temporary problem downloads
+# Python environment, caches, and temporary problem downloads
+.venv/
 __pycache__/
 *.py[cod]
 /.cses-add-*/

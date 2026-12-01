@@ -19,7 +19,11 @@ problems/
 scripts/
 ├── add_problem.py          # Creates a starter or restores tests only
 ├── build_problem.py        # Shared incremental CMake commands
-├── init.py                 # Fresh-clone setup
+├── download_tests.py       # Explicit single or bulk test restoration
+├── init.py                 # Build-tool checks after uv prepares Python
+├── cli_ui.py               # Rich terminal layouts
+├── list_problems.py        # Titles, defaults, and local test availability
+├── setup_env.py            # Interactive .env.local setup
 ├── cses_config.py          # Local credential loading
 ├── open_problem.py         # Configurable editor shortcut
 ├── run_problem.py          # Stdin or selected test inputs
@@ -29,8 +33,11 @@ tests/
 ├── __init__.py             # Test discovery setup
 ├── helpers.py              # Portable executable fixtures
 ├── test_just.py            # Shell-free recipe and argument checks
+├── test_download_tests.py  # Bulk restoration and local-test preservation
 ├── test_open.py            # Editor shortcut checks
 ├── test_run.py             # Stdin and test-file run checks
+├── test_setup.py           # Safe local settings setup
+├── test_workspace.py       # Initialization and CLI integration
 ├── test_submit.py          # Submission checks (mocked uploads)
 ├── test_tooling.py         # Other offline regression checks
 └── test_variants.py        # Variant selection and build integration
@@ -39,6 +46,9 @@ cmake/
 └── test_runner.cmake       # Shared test runner
 CMakeLists.txt
 justfile
+pyproject.toml              # Python version and tooling dependencies
+uv.lock                     # Locked dependency versions
+.python-version             # Python 3.13
 ```
 
 Build artifacts and downloaded tests are ignored by Git. Solutions, statements,
@@ -49,15 +59,19 @@ needs staging, even when other problems are pending.
 ## Shortcuts
 
 Run these from the project root. Just is the command interface; CMake handles
-incremental builds. Use `just --list` to browse commands by group. To generate
+incremental builds. Bare `just` shows help, not a build. Use `just --list` to
+browse commands by group. Every recipe runs through `uv` using the locked
+Python environment; no manual activation is needed. To generate
 shell completions, run `just --completions bash` (or `zsh` or `fish`).
 Use `just jobs=4 build` to change build parallelism.
 
 | Action | Command |
 | --- | --- |
-| Initialize after cloning | `just init` |
+| Prepare tooling after cloning | `just init` |
+| Set credentials and editor | `just setup` |
 | Restore one test set | `just download-tests 1068` |
-| Build all | `just` |
+| Restore all missing test sets after confirmation | `just download-tests` |
+| Build all | `just build` |
 | Build one | `just build 1070` |
 | Build and test one | `just test 1070` |
 | Run one test case | `just test 1068 3` |
@@ -73,7 +87,8 @@ Use `just jobs=4 build` to change build parallelism.
 | Add named variant | `just add-variant 1072 rows` |
 | List variants | `just list-variants 1072` |
 | Set the default | `just set-main 1072 rows` |
-| List problems | `just list` |
+| Browse problems and local tests | `just list` |
+| Print only problem IDs | `just list --plain` |
 | Remove compiled outputs | `just clean` |
 | Remove entire build directory | `just distclean` |
 | Help | `just help` |
@@ -179,10 +194,10 @@ outputs, statement, and write-up remain shared. Build/test messages identify the
 selected source. Submission confirmation shows its name, full path, and hash;
 the uploaded bytes are the same bytes that were tested.
 
-`just` without an ID builds all default and named solutions. `test-all`
+`just build` without an ID builds all default and named solutions. `test-all`
 checks each problem's default, not every variant. A selector applies to every
 problem in `test-all`; a missing matching variant is an error rather than a
-silent fallback. Fresh-clone initialization also finds variant-only problems.
+silent fallback. Bare `just` shows help and never builds problems.
 
 The test runner still compares whitespace-normalized output to expected files.
 For constructive problems that allow different valid outputs, testing arbitrary
@@ -197,81 +212,91 @@ just open 1069 vim              # One-off override
 just open 1069 'code --wait'    # Editor arguments are supported
 ```
 
-Set a persistent local default in `.env`:
+Run `just setup` to choose an editor, or set it in `.env.local`:
 
 ```dotenv
 CSES_EDITOR=vim
 ```
 
-Selection order: explicit override, process `CSES_EDITOR`, `.env`'s
-`CSES_EDITOR`, `VISUAL`, `EDITOR`, then `code`. Quoted executable paths and
+Selection order: explicit override, process `CSES_EDITOR`, `.env.local`, legacy
+`.env`, `VISUAL`, `EDITOR`, then `code`. Quoted executable paths and
 arguments are supported, but shell expressions/pipelines are not evaluated.
 The editor runs in the foreground, so terminal editors such as Vim work normally.
 Missing problems are reported, not automatically created; no build/login is needed.
 
 ## Setup after cloning
 
-Prerequisites: `just`, Python 3.9+, CMake 3.16+, a C++17 compiler available as
-`c++`, and the backend for your CMake generator (typically GNU Make or Ninja).
-There is no project Makefile and there are no Python packages to install.
-Recipes use `python3` on Linux/macOS and `python` on Windows. On Windows, `python`
-must run Python 3.9 or later. Just launches Python directly, so recipes do not
-require Bash, `sh`, or PowerShell. See [Windows setup](#windows-setup) for the
-native compiler setup.
-
-An optional local `.env` avoids repeated credential prompts:
-
-```bash
-cp .env.example .env
-chmod 600 .env
-# Edit .env and fill in CSES_USERNAME and CSES_PASSWORD.
-```
-
-`.env` contains plaintext secrets: it is Git-ignored and must never be shared.
-Only the blank `.env.example` belongs in Git. Values are literal (no variable or
-shell expansion); single/double quotes are optional. Credential precedence is
-command-line arguments, process environment, `.env`, then interactive prompts.
-You can omit the password from `.env` to keep using the hidden password prompt.
+Install `just`, [uv](https://docs.astral.sh/uv/getting-started/installation/),
+CMake 3.16+, a GCC-compatible C++17 compiler available as `c++`, and a build
+backend such as Ninja or GNU Make. See [Windows setup](#windows-setup) for
+native Windows instructions.
 
 ```bash
 just init
-just
+just setup       # Optional credentials and editor
+just add 1234   # Download only the new problem and its tests
 ```
 
-You can also run `just init` without a username; it prompts only
-when tests are missing. Initialization checks for build tools, restores missing
-test sets for existing problems, and configures `build/`. It does not compile or
-run solutions. Credentials come from environment/`.env` or a hidden password
-prompt. The scripts never write credentials or login cookies to disk.
+Every recipe uses `uv run --locked`. uv provides Python 3.13, creates `.venv/`,
+and installs the dependencies pinned in `uv.lock`, including Rich. You do not
+need to install Python separately or activate the environment. The first
+command can download Python and packages. Later commands reuse the environment.
 
-Repeated initialization skips test sets whose input/output files are already
-paired. It never changes solution, statement, or CMake source files, and refuses
-to overwrite differing local tests. Interrupted downloads can be retried. A
-repository with no problems needs no login.
+`just init` prepares that environment and checks Python, uv, CMake, the compiler,
+and the selected build backend. It never logs in to CSES, downloads problem
+tests, configures CMake, or compiles solutions. Rerunning it is safe. The first
+explicit build configures CMake automatically.
 
-For offline build setup without downloading tests, use `just configure`. A test command fails with setup instructions if its tests are
-missing rather than silently passing.
+`just setup` asks for a username, an optional hidden password, and an editor.
+Enter keeps existing file settings; `-` clears a setting. Review the summary
+and confirm before the command writes `.env.local`. Ctrl+C, EOF, or declining
+the confirmation leaves settings files unchanged. Existing comments and unrelated keys
+in `.env.local` are preserved. The command needs an interactive terminal.
 
-The repository can start with no problems. Add one using `just add ID USERNAME`
-or the script below, then implement its `main.cpp`.
+Passwords are saved as plaintext only when you enter or keep one and confirm.
+Leave the password blank to use a hidden prompt at login. `.env.local` and legacy
+`.env` are Git-ignored. Never share either file. New files have owner-only
+permissions on POSIX; on Windows, restrict access with file permissions.
+Only the blank `.env.example` belongs in Git.
 
-To restore tests for just one existing problem:
+Credential precedence is explicit arguments, process environment, `.env.local`,
+legacy `.env`, then interactive prompts. Values are literal, with no variable
+or shell expansion. Empty values in `.env.local` override saved legacy values.
+The wizard does not copy process environment variables into the file. It never
+changes legacy `.env` or saves login cookies.
+
+Use `just list` to browse problem titles, selected defaults, and local test
+availability. This does not claim that a solution passes or was accepted. Use
+`just list --plain` for one ID per line in scripts.
+
+Downloads stay explicit:
 
 ```bash
-just download-tests 1068 YOUR_USERNAME
-# Or: python3 scripts/add_problem.py 1068 YOUR_USERNAME --tests-only
+just download-tests 1068     # Restore tests for one existing problem
+just download-tests          # Restore all missing test sets after confirmation
+just build 1068              # Build one problem
+just test 1068               # Build and test one problem
 ```
+
+With no ID, `just download-tests` restores all missing local test sets after
+confirmation with `[Y/n]`. Enter confirms; `n` cancels. Explicit `--all` has the
+same behavior. Complete sets are skipped, and credentials are requested only
+when downloads are needed. It also includes variant-only problem folders.
+Restoring tests skips identical files and refuses to overwrite differing local
+tests. Interrupted downloads can be retried. A test command fails with download
+instructions when its tests are missing rather than silently passing.
+`just configure` remains available to configure CMake without compiling.
 
 ### Windows setup
 
 Run the commands in PowerShell or Command Prompt. WSL and Git Bash are not
 required.
 
-1. Install Just, Python, CMake, and Ninja. For example, with WinGet:
+1. Install Just, uv, CMake, and Ninja. For example, with WinGet:
 
    ```powershell
    winget install --id Casey.Just -e
-   winget install --id Python.Python.3.13 -e
+   winget install --id astral-sh.uv -e
    winget install --id Kitware.CMake -e
    winget install --id Ninja-build.Ninja -e
    ```
@@ -281,24 +306,24 @@ required.
    directory to your user `PATH`. This provides GCC, including `c++`. The
    solutions use GCC headers such as `bits/stdc++.h`; MSVC is not supported.
 
-3. Open a new terminal. Ensure `just`, `python`, `cmake`, `ninja`, and `c++` are
-   on `PATH`. Select the single-configuration Ninja generator. In PowerShell:
+3. Open a new terminal. Ensure `just`, `uv`, `cmake`, `ninja`, and `c++` are on
+   `PATH`. Python is managed by uv. In PowerShell or Command Prompt:
 
    ```powershell
-   $env:CMAKE_GENERATOR = "Ninja"
-   just configure
+   just init
+   just setup
+   just list
    just build 1068
-   just check
    ```
 
-   In Command Prompt, use `set CMAKE_GENERATOR=Ninja` instead. Set the generator
-   in each new terminal, or save `CMAKE_GENERATOR=Ninja` as a user environment
-   variable. If `build/` was configured with another generator or operating
-   system, run `just distclean` before configuring again.
+   Fresh Windows builds use Ninja unless you set `CMAKE_GENERATOR`. On other
+   platforms, CMake's normal default is GNU Make. If `build/` was configured
+   with another generator or operating system, run `just distclean` before
+   configuring again.
 
-4. To restore official tests, optionally copy `.env.example` with
-   `Copy-Item .env.example .env`, edit your credentials, and run `just init`.
-   Restrict access to `.env` through Windows file permissions. Do not commit it.
+4. To restore official tests for an existing problem, run
+   `just download-tests 1068`. Restrict access to `.env.local` through Windows
+   file permissions. Do not commit it.
 
 The shortcuts and variant selectors above work unchanged. For stdin in
 PowerShell, use a pipeline instead of `<` redirection:
@@ -333,7 +358,7 @@ Submit to CSES? [y/N]
 
 Only `y` or `yes` confirms. Enter, any other answer, EOF, or interruption before
 upload cancels. There is no confirmation-bypass flag. Login and upload happen
-only after confirmation, using environment/`.env` credentials or prompts.
+only after confirmation, using environment or local-file credentials, or prompts.
 
 The tool makes one upload attempt, then prints the submission's verdict link;
 it does not claim acceptance or repeatedly poll CSES. On an upload timeout or
@@ -352,10 +377,11 @@ creation, overwrite protection, and test-case selection:
 
 ```bash
 just check
-# Direct: python3 -m unittest discover -s tests -t . -p 'test_*.py' -v
+# Direct: uv run --locked python -m unittest discover -s tests -t . -p 'test_*.py' -v
 ```
 
-These checks use temporary fixtures and do not log in or download anything.
+After uv prepares the environment, these checks use temporary fixtures. They
+never log in to CSES or download official tests.
 
 ## Adding test cases
 
@@ -373,18 +399,18 @@ problems/1068/
 
 ## Add a problem
 
-Requires Python 3, with no extra packages. From the project root:
+From the project root:
 
 ```bash
-python3 scripts/add_problem.py 1070
-# Uses environment/.env credentials, or prompts for missing values.
+uv run --locked python scripts/add_problem.py 1070
+# Uses environment or local-file credentials, or prompts for missing values.
 ```
 
 Alternatively, supply all three arguments (the password may appear in shell history
 and process listings):
 
 ```bash
-python3 scripts/add_problem.py 1070 YOUR_USERNAME 'YOUR_PASSWORD'
+uv run --locked python scripts/add_problem.py 1070 YOUR_USERNAME 'YOUR_PASSWORD'
 ```
 
 The script logs in, downloads official tests, saves the problem description as
@@ -392,7 +418,7 @@ The script logs in, downloads official tests, saves the problem description as
 without editing any shared CMake files. Numeric folders with a `CMakeLists.txt`
 and a default or named C++ solution are discovered automatically. Existing problem
 folders are never overwritten. The scripts never write credentials or login
-cookies to disk; an optional `.env` is created and maintained by you.
+cookies to disk. Only `just setup` writes local credentials, after confirmation.
 The script works from any directory; run the following commands from this project's root:
 
 ```bash

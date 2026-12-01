@@ -1,53 +1,42 @@
 #!/usr/bin/env python3
-"""Restore local CSES tests and configure CMake after cloning."""
+"""Check build tools after uv prepares the local Python environment."""
 
 import argparse
+import os
+from pathlib import Path
 import shutil
-import subprocess
 import sys
-import urllib.error
-import zipfile
 
-import add_problem
-from build_problem import configure
-from cses_config import get_credentials
-from variants import available_variants
+from build_problem import generator_backend
+from cli_ui import heading, table
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("username", nargs="?", help="CSES username; prompted only if tests are missing")
-    args = parser.parse_args()
-    missing_tools = [tool for tool in ("cmake", "c++") if not shutil.which(tool)]
-    if missing_tools:
-        print("Install these prerequisites first: " + ", ".join(missing_tools), file=sys.stderr)
-        return 1
-
-    root = add_problem.ROOT
-    folders = sorted(folder for folder in (root / "problems").glob("*")
-                     if folder.is_dir() and folder.name.isdigit() and available_variants(folder))
-    missing = [folder for folder in folders if not add_problem.has_tests(folder)]
+    argparse.ArgumentParser(description=__doc__).parse_args()
+    heading("CSES / setup check", "Python environment ready. No CSES downloads, CMake configuration, or builds.")
+    rows = [("Python 3.13", "ready" if sys.version_info[:2] == (3, 13) else "missing", sys.executable)]
     try:
-        if missing:
-            username, password = get_credentials(args.username, root=root)
-            for folder in missing:
-                print(f"Downloading tests for {folder.name}...", flush=True)
-                data = add_problem.download_tests(folder.name, username, password)
-                count = add_problem.restore_tests(folder, data)
-                print(f"Restored {count} tests for {folder.name}.")
-        else:
-            print("No missing test sets; no login needed.", flush=True)
-        print(f"Skipped {len(folders) - len(missing)} existing test sets.", flush=True)
-        configure(root)
-        print("Ready. Use just to build, or just test ID to test a problem.")
-        return 0
-    except urllib.error.HTTPError as exc:
-        print(f"Error: CSES returned HTTP {exc.code}; check your account and problem access.", file=sys.stderr)
-    except (OSError, ValueError, zipfile.BadZipFile, subprocess.CalledProcessError) as exc:
-        print(f"Error: {exc}", file=sys.stderr)
-    except (KeyboardInterrupt, EOFError):
-        print("\nCancelled.", file=sys.stderr)
-    return 1
+        generator, backend = generator_backend()
+    except ValueError as exc:
+        print(f"  {exc}", file=sys.stderr)
+        return 1
+    for label, executable in (("uv", "uv"), ("CMake", "cmake"), ("C++17 compiler", "c++"), (generator, backend)):
+        path = shutil.which(executable)
+        location = path or f"Install {executable} and add it to PATH"
+        if path and len(path) > 48:
+            location = "..." + os.sep + str(Path(*Path(path).parts[-3:]))
+        rows.append((label, "ready" if path else "missing", location))
+    table(("Tool", "Status", "Location / action"), rows)
+    if any(status != "ready" for _, status, _ in rows):
+        print("  Install the missing tools, then run just init again.\n", file=sys.stderr)
+        return 1
+    print("  Ready. Choose your next step:\n")
+    print("    just setup                 Set local credentials and editor")
+    print("    just add ID                Start a new problem")
+    print("    just list                  Browse existing problems")
+    print("    just download-tests ID     Restore tests for one problem")
+    print("    just build ID              Build one problem\n")
+    return 0
 
 
 if __name__ == "__main__":

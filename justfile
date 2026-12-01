@@ -1,5 +1,5 @@
-set shell := ["python3", "-c"]
-set windows-shell := ["python", "-c"]
+set shell := ["uv", "run", "--locked", "python", "-c"]
+set windows-shell := ["uv", "run", "--locked", "python", "-c"]
 set positional-arguments
 
 variant := ""
@@ -9,13 +9,13 @@ export CSES_VARIANT := variant
 export CSES_V := v
 export CSES_JOBS := jobs
 
-# Build all solutions when no recipe is specified.
+# Show help without building or downloading problems.
 [private]
-default: build
+default: help
 
 # Show available commands.
 help:
-    @import subprocess, sys; sys.exit(subprocess.call(["just", "--list"]))
+    @import subprocess, sys; sys.exit(subprocess.call([sys.executable, "scripts/cli_ui.py"]))
 
 # Build all solutions, or one: just v=rows build 1072
 [group('solutions')]
@@ -52,10 +52,10 @@ submit id username="":
 add id username="":
     @import subprocess, sys; sys.exit(subprocess.call([sys.executable, "scripts/add_problem.py", *sys.argv[2:]]))
 
-# Restore tests for an existing problem.
+# Restore missing tests for all problems after confirmation, or specify an ID.
 [group('problems')]
-download-tests id username="":
-    @import subprocess, sys; sys.exit(subprocess.call([sys.executable, "scripts/add_problem.py", *sys.argv[2:], "--tests-only"]))
+download-tests id="--all" username="":
+    @import subprocess, sys; sys.exit(subprocess.call([sys.executable, "scripts/download_tests.py", sys.argv[2], "--username=" + sys.argv[3]]))
 
 # Create a named standalone starter.
 [group('problems')]
@@ -72,15 +72,20 @@ list-variants id:
 set-main id name:
     @import subprocess, sys; sys.exit(subprocess.call([sys.executable, "scripts/variants.py", "set-main", *sys.argv[2:]]))
 
-# List available problem IDs.
+# Browse titles, default variants, and tests (or: just list --plain).
 [group('problems')]
-list:
-    @import subprocess, sys; sys.exit(subprocess.call([sys.executable, "scripts/build_problem.py", "list"]))
+list options="":
+    @import subprocess, sys; sys.exit(subprocess.call([sys.executable, "scripts/list_problems.py", *filter(None, sys.argv[2:])]))
 
-# Restore missing tests and configure a fresh checkout.
+# Prepare the uv environment and check tools; no problem downloads or builds.
 [group('maintenance')]
-init username="":
-    @import subprocess, sys; sys.exit(subprocess.call([sys.executable, "scripts/init.py", *sys.argv[2:]]))
+init:
+    @import subprocess, sys; sys.exit(subprocess.call([sys.executable, "scripts/init.py"]))
+
+# Set credentials and an editor interactively in .env.local.
+[group('maintenance')]
+setup:
+    @import subprocess, sys; sys.exit(subprocess.call([sys.executable, "scripts/setup_env.py"]))
 
 # Run offline tooling tests.
 [group('maintenance')]

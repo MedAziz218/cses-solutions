@@ -264,8 +264,8 @@ add_custom_target(test_@ID@
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("problem_id", help="CSES problem ID, e.g. 1070")
-    parser.add_argument("username", nargs="?", help="defaults to environment/.env or prompt")
-    parser.add_argument("password", nargs="?", help="defaults to environment/.env or hidden prompt")
+    parser.add_argument("username", nargs="?", help="defaults to environment/.env.local or prompt")
+    parser.add_argument("password", nargs="?", help="defaults to environment/.env.local or hidden prompt")
     parser.add_argument("--tests-only", action="store_true",
                         help="restore tests for an existing problem without changing its sources")
     args = parser.parse_args()

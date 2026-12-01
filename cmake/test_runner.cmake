@@ -38,7 +38,7 @@ foreach(idx IN LISTS TEST_INPUTS)
 endforeach()
 
 if(TOTAL_TESTS EQUAL 0)
-    message(FATAL_ERROR "No test inputs found in ${TEST_DIR}/in/. Run just init to download them.")
+    message(FATAL_ERROR "No test inputs found in ${TEST_DIR}/in/. Run just download-tests ID to restore tests for this problem.")
 endif()
 
 foreach(idx IN LISTS TEST_INPUTS)

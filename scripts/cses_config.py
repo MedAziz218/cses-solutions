@@ -9,11 +9,17 @@ KEYS = {"CSES_USERNAME", "CSES_PASSWORD", "CSES_EDITOR"}
 
 
 def read_dotenv(root):
-    path = Path(root) / ".env"
-    if not path.exists():
-        return {}
     values = {}
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    for name in (".env", ".env.local"):
+        path = Path(root) / name
+        if path.exists():
+            values.update(read_env_file(path))
+    return values
+
+
+def read_env_file(path):
+    values = {}
+    for number, line in enumerate(Path(path).read_text(encoding="utf-8-sig").splitlines(), 1):
         line = line.strip()
         if not line or line.startswith("#"):
             continue
@@ -30,6 +36,8 @@ def read_dotenv(root):
             if len(value) < 2 or value[-1] != value[0]:
                 raise ValueError(f"{path}:{number}: unmatched quote")
             value = value[1:-1]
+        if any(character in value for character in ("\x00", "\r", "\n")):
+            raise ValueError(f"{path}:{number}: expected a single-line value")
         # Values are literal: no interpolation, escape processing, or execution.
         values[key] = value
     return values

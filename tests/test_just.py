@@ -9,6 +9,8 @@ import sys
 import tempfile
 import unittest
 
+from tests.helpers import copy_project_config, workspace_env
+
 ROOT = Path(__file__).resolve().parents[1]
 PROBE = '''import json, os, sys
 from pathlib import Path
@@ -28,19 +30,21 @@ class JustRecipeTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(prefix="cses recipe test ")
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        shutil.copyfile(ROOT / "justfile", self.root / "justfile")
+        copy_project_config(self.root)
         scripts = self.root / "scripts"
         scripts.mkdir()
         for name in ("build_problem", "run_problem", "open_problem", "submit",
-                     "add_problem", "variants", "init"):
+                     "add_problem", "download_tests", "variants", "init", "list_problems", "setup_env"):
             (scripts / (name + ".py")).write_text(PROBE)
+        shutil.copyfile(ROOT / "scripts/cli_ui.py", scripts / "cli_ui.py")
         self.just = shutil.which("just")
         self.assertIsNotNone(self.just)
-        self.env = os.environ.copy()
+        self.env = workspace_env()
         self.env.pop("PROBE_EXIT", None)
         if os.name == "nt":
             self.env["PATH"] = os.pathsep.join([
                 str(Path(sys.executable).parent), str(Path(self.just).parent),
+                str(Path(shutil.which("uv")).parent),
                 str(Path(os.environ["SystemRoot"]) / "System32"),
             ])
             self.assertIsNone(shutil.which("sh", path=self.env["PATH"]))
@@ -67,18 +71,21 @@ class JustRecipeTests(unittest.TestCase):
             (["submit", "1234", literal], ["1234", literal]),
             (["add", "1234"], ["1234", ""]),
             (["add", "1234", literal], ["1234", literal]),
-            (["download-tests", "1234"], ["1234", "", "--tests-only"]),
-            (["download-tests", "1234", literal], ["1234", literal, "--tests-only"]),
+            (["download-tests", "1234"], ["1234", "--username="]),
+            (["download-tests", "1234", literal], ["1234", "--username=" + literal]),
+            (["download-tests"], ["--all", "--username="]),
+            (["download-tests", "--all"], ["--all", "--username="]),
+            (["download-tests", "--all", literal], ["--all", "--username=" + literal]),
             (["add-variant", "1234", "rows"], ["add", "1234", "rows"]),
             (["list-variants", "1234"], ["list", "1234"]),
             (["set-main", "1234", "rows"], ["set-main", "1234", "rows"]),
-            (["list"], ["list"]),
-            (["init"], [""]),
-            (["init", literal], [literal]),
+            (["list"], []),
+            (["list", "--plain"], ["--plain"]),
+            (["init"], []),
+            (["setup"], []),
             (["configure"], ["configure"]),
             (["clean"], ["clean"]),
             (["distclean"], ["distclean"]),
-            ([], ["build", ""]),
         ]
         for args, expected in cases:
             with self.subTest(args=args):
@@ -91,8 +98,14 @@ class JustRecipeTests(unittest.TestCase):
         self.env["PROBE_EXIT"] = "17"
         self.invoke("list", expected_exit=17)
 
-    def test_help_without_a_shell(self):
-        self.assertIn("download-tests", self.invoke("help").stdout)
+    def test_help_and_default_without_posix_shell_or_build(self):
+        for args in (("help",), ()):
+            with self.subTest(args=args):
+                output = self.invoke(*args).stdout
+                self.assertIn("CSES workspace", output)
+                self.assertIn("download-tests", output)
+                self.assertFalse((self.root / "probe.json").exists())
+                self.assertFalse((self.root / "build").exists())
 
     def test_check_runs_unittest(self):
         tests = self.root / "tests"

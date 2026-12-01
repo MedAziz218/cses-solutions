@@ -7,8 +7,9 @@ import subprocess
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
-from tests.helpers import EXE_SUFFIX, ECHO_SOURCE, compile_program
+from tests.helpers import EXE_SUFFIX, ECHO_SOURCE, compile_program, copy_project_config, workspace_env
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -24,7 +25,7 @@ class RunTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        shutil.copyfile(ROOT / "justfile", self.root / "justfile")
+        copy_project_config(self.root)
         (self.root / "scripts").mkdir()
         shutil.copyfile(ROOT / "scripts/run_problem.py", self.root / "scripts/run_problem.py")
         shutil.copyfile(ROOT / "scripts/variants.py", self.root / "scripts/variants.py")
@@ -48,7 +49,7 @@ class RunTests(unittest.TestCase):
         command = ["just", "run", "1234"]
         if case is not None:
             command.append(case)
-        return subprocess.run(command, cwd=self.root, input=stdin,
+        return subprocess.run(command, cwd=self.root, env=workspace_env(), input=stdin,
                               capture_output=True, text=True)
 
     def test_no_case_preserves_stdin(self):
@@ -127,7 +128,7 @@ class IncrementalBuildTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        shutil.copyfile(ROOT / "justfile", self.root / "justfile")
+        copy_project_config(self.root)
         (self.root / "scripts").mkdir()
         shutil.copyfile(ROOT / "scripts/run_problem.py", self.root / "scripts/run_problem.py")
         shutil.copyfile(ROOT / "scripts/variants.py", self.root / "scripts/variants.py")
@@ -154,10 +155,17 @@ class IncrementalBuildTests(unittest.TestCase):
         self.cache = self.root / "build/CMakeCache.txt"
 
     def just(self, *args):
-        result = subprocess.run(["just", *args], cwd=self.root,
+        result = subprocess.run(["just", *args], cwd=self.root, env=workspace_env(),
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout + result.stderr
+
+    @unittest.skipUnless(os.name == "nt", "Windows uses Ninja by default")
+    def test_fresh_windows_build_defaults_to_ninja(self):
+        with patch.dict(os.environ):
+            os.environ.pop("CMAKE_GENERATOR", None)
+            self.just("run", "1234")
+        self.assertIn("CMAKE_GENERATOR:INTERNAL=Ninja", self.cache.read_text())
 
     def test_unchanged_run_does_not_configure_compile_or_link(self):
         first = self.just("run", "1234")

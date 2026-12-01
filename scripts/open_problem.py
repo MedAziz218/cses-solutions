@@ -41,7 +41,7 @@ def main():
         # No shell evaluation; editor arguments and file paths stay separate.
         return subprocess.run(command + [str(solution.source)], cwd=ROOT).returncode
     except FileNotFoundError:
-        print("Editor executable not found. Set CSES_EDITOR in .env or pass --editor.", file=sys.stderr)
+        print("Editor executable not found. Run just setup to set CSES_EDITOR, or pass --editor.", file=sys.stderr)
     except (OSError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
     except KeyboardInterrupt:

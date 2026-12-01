@@ -1,0 +1,11 @@
+[project]
+name = "cses-workspace"
+version = "0.1.0"
+description = "Local CSES problem and solution tooling"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "rich>=14,<15",
+]
+
+[tool.uv]
+package = false

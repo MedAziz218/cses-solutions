@@ -39,6 +39,25 @@ class CredentialTests(unittest.TestCase):
                 self.assertEqual(cses_config.get_credentials("cli-user", "cli-pass", root=root),
                                  ("cli-user", "cli-pass"))
 
+    def test_local_overrides_legacy_but_not_environment_or_arguments(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {}, clear=True):
+            root = Path(temp)
+            (root / ".env").write_text("CSES_USERNAME=legacy\nCSES_PASSWORD=legacy-secret\nCSES_EDITOR=vim\n")
+            (root / ".env.local").write_text("CSES_USERNAME=local\nCSES_PASSWORD=local-secret\n", encoding="utf-8-sig")
+            self.assertEqual(cses_config.get_credentials(root=root), ("local", "local-secret"))
+            self.assertEqual(cses_config.read_dotenv(root)["CSES_EDITOR"], "vim")
+            with patch.dict(os.environ, {"CSES_USERNAME": "env", "CSES_PASSWORD": "env-secret"}):
+                self.assertEqual(cses_config.get_credentials(root=root), ("env", "env-secret"))
+                self.assertEqual(cses_config.get_credentials("cli", "cli-secret", root=root), ("cli", "cli-secret"))
+
+    def test_blank_local_password_disables_legacy_saved_password(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {}, clear=True), \
+                patch.object(cses_config.getpass, "getpass", return_value="prompt-secret"):
+            root = Path(temp)
+            (root / ".env").write_text("CSES_USERNAME=legacy\nCSES_PASSWORD=legacy-secret\n")
+            (root / ".env.local").write_text('CSES_PASSWORD=""\n')
+            self.assertEqual(cses_config.get_credentials(root=root), ("legacy", "prompt-secret"))
+
     def test_missing_values_prompt(self):
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {}, clear=True), \
                 patch("builtins.input", return_value="prompt-user"), \
@@ -147,60 +166,59 @@ class AddProblemTests(unittest.TestCase):
 
 
 class InitTests(unittest.TestCase):
-    def test_init_restores_missing_tests_and_skips_on_repeat(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            folder = root / "problems/1234"
-            folder.mkdir(parents=True)
-            (folder / "main.cpp").write_text("my solution")
-            data = archive({"1.in": "3\\n", "1.out": "answer\\n"})
-            with patch.object(add_problem, "ROOT", root), \
-                    patch.object(add_problem, "download_tests", return_value=data) as download, \
-                    patch.object(init_project, "get_credentials", return_value=("dummy", "dummy")) as password, \
-                    patch.object(init_project, "configure") as configure, \
-                    patch("sys.argv", ["init.py", "dummy"]), \
-                    contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(init_project.main(), 0)
-                self.assertEqual(init_project.main(), 0)
-                self.assertEqual(download.call_count, 1)
-                self.assertEqual(password.call_count, 1)
-                self.assertEqual(configure.call_count, 2)
-                self.assertEqual((folder / "main.cpp").read_text(), "my solution")
-
-    def test_init_finds_variant_only_problems(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            source = root / "problems/1234/rows.cpp"
-            source.parent.mkdir(parents=True)
-            source.write_text("// Existing variant\n")
-            data = archive({"1.in": "3\n", "1.out": "answer\n"})
-            with patch.object(add_problem, "ROOT", root), \
-                    patch.object(add_problem, "download_tests", return_value=data) as download, \
-                    patch.object(init_project, "get_credentials", return_value=("dummy", "dummy")), \
-                    patch.object(init_project, "configure"), \
-                    patch("sys.argv", ["init.py"]), \
-                    contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(init_project.main(), 0)
-                download.assert_called_once_with("1234", "dummy", "dummy")
-            self.assertTrue(add_problem.has_tests(source.parent))
-            self.assertEqual(source.read_text(), "// Existing variant\n")
-
-    def test_empty_repo_needs_no_credentials(self):
+    def test_tool_checks_are_read_only_and_never_download_or_prompt(self):
         with tempfile.TemporaryDirectory() as temp, \
-                patch.object(add_problem, "ROOT", Path(temp)), \
-                patch.object(init_project, "get_credentials") as password, \
-                patch.object(init_project, "configure") as configure, \
+                patch.dict(os.environ, {"CMAKE_GENERATOR": "Ninja"}), \
+                patch.object(init_project.shutil, "which", side_effect=lambda name: "/tools/" + name), \
+                patch("urllib.request.urlopen", side_effect=AssertionError("Unexpected network")), \
+                patch("subprocess.run", side_effect=AssertionError("Unexpected build")), \
+                patch("builtins.input", side_effect=AssertionError("Unexpected prompt")), \
                 patch("sys.argv", ["init.py"]), \
-                contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(init_project.main(), 0)
-            password.assert_not_called()
-            configure.assert_called_once()
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            root = Path(temp)
+            source = root / "problems/1234/main.cpp"
+            source.parent.mkdir(parents=True)
+            source.write_text("my solution")
+            (root / ".env.local").write_text("CSES_PASSWORD='malformed secret\n")
+            before = {path.relative_to(root): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                self.assertEqual(init_project.main(), 0)
+                self.assertEqual(init_project.main(), 0)
+            finally:
+                os.chdir(previous)
+            self.assertEqual(before, {path.relative_to(root): path.read_bytes() for path in root.rglob("*") if path.is_file()})
+            self.assertFalse((root / "build").exists())
+            self.assertIn("just add ID", output.getvalue())
+            self.assertIn("just setup", output.getvalue())
 
     def test_missing_dependencies(self):
-        with patch.object(init_project.shutil, "which", return_value=None), \
+        with patch.dict(os.environ, {"CMAKE_GENERATOR": "Ninja"}), \
+                patch.object(init_project.shutil, "which", return_value=None), \
                 patch("sys.argv", ["init.py"]), \
+                contextlib.redirect_stdout(io.StringIO()) as output, \
                 contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(init_project.main(), 1)
+            self.assertIn("missing", output.getvalue())
+            self.assertIn("ninja", output.getvalue())
+
+    def test_selected_backend_is_checked(self):
+        with patch.dict(os.environ, {"CMAKE_GENERATOR": "Unix Makefiles"}), \
+                patch.object(init_project.shutil, "which", side_effect=lambda name: None if name == "make" else "/tools/" + name), \
+                patch("sys.argv", ["init.py"]), \
+                contextlib.redirect_stdout(io.StringIO()) as output, \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(init_project.main(), 1)
+            self.assertIn("Install make", output.getvalue())
+
+    def test_unsupported_generator_has_actionable_error(self):
+        with patch.dict(os.environ, {"CMAKE_GENERATOR": "Visual Studio 17 2022"}), \
+                patch("sys.argv", ["init.py"]), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()) as errors:
+            self.assertEqual(init_project.main(), 1)
+            self.assertIn("Ninja", errors.getvalue())
 
 
 class TestRunnerTests(unittest.TestCase):
@@ -258,12 +276,12 @@ class TestRunnerTests(unittest.TestCase):
         status, _ = self.run_cases("1")
         self.assertNotEqual(status, 0)
 
-    def test_missing_tests_fail_with_init_instructions(self):
+    def test_missing_tests_fail_with_download_instructions(self):
         for path in (self.root / "in").iterdir():
             path.unlink()
         status, text = self.run_cases()
         self.assertNotEqual(status, 0)
-        self.assertIn("init", text)
+        self.assertIn("just download-tests ID", " ".join(text.split()))
 
     def test_crash(self):
         status, text = self.run_cases("1", self.failure)

@@ -14,6 +14,16 @@ from variants import available_variants, resolve_solution, selected_variant
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def generator_backend():
+    generator = os.environ.get("CMAKE_GENERATOR") or ("Ninja" if os.name == "nt" else "Unix Makefiles")
+    backends = {"Ninja": "ninja", "Unix Makefiles": "make",
+                "MinGW Makefiles": "mingw32-make", "MSYS Makefiles": "make"}
+    if generator not in backends:
+        raise ValueError("Choose a single-configuration GCC generator: Ninja, Unix Makefiles, "
+                         "MinGW Makefiles, or MSYS Makefiles.")
+    return generator, backends[generator]
+
+
 def configure(root, force=False):
     build = root / "build"
     stamp = build / ".configured"
@@ -24,7 +34,10 @@ def configure(root, force=False):
             inputs.extend(root.glob(pattern))
         if all(path.stat().st_mtime_ns <= stamp.stat().st_mtime_ns for path in inputs):
             return
-    subprocess.run(["cmake", "-S", ".", "-B", "build"], cwd=root, check=True)
+    command = ["cmake", "-S", ".", "-B", "build"]
+    if os.name == "nt" and not (build / "CMakeCache.txt").is_file() and not os.environ.get("CMAKE_GENERATOR"):
+        command += ["-G", "Ninja"]
+    subprocess.run(command, cwd=root, check=True)
     stamp.touch()
 
 

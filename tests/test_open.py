@@ -37,6 +37,14 @@ class OpenProblemTests(unittest.TestCase):
                 self.assertEqual(open_problem.editor_command(), ["nvim"])
                 self.assertEqual(open_problem.editor_command("vim -n"), ["vim", "-n"])
 
+    def test_local_editor_overrides_legacy_settings(self):
+        (self.root / ".env").write_text("CSES_EDITOR=vim\n")
+        (self.root / ".env.local").write_text("CSES_EDITOR=code --wait\n")
+        self.assertEqual(open_problem.editor_command(), ["code", "--wait"])
+        with patch.dict(os.environ, {"CSES_EDITOR": "nvim"}):
+            self.assertEqual(open_problem.editor_command(), ["nvim"])
+            self.assertEqual(open_problem.editor_command("vim -n"), ["vim", "-n"])
+
     def test_quoted_executable_and_no_shell_expansion(self):
         self.assertEqual(open_problem.editor_command('"/path with spaces/editor" --wait'),
                          ["/path with spaces/editor", "--wait"])

@@ -107,7 +107,7 @@ def upload(opener, url, fields, source):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("problem_id")
-    parser.add_argument("username", nargs="?", help="defaults to environment/.env or prompt")
+    parser.add_argument("username", nargs="?", help="defaults to environment/.env.local or prompt")
     parser.add_argument("--variant", "-v", default="", help="override the saved default (or main.cpp when unset)")
     args = parser.parse_args()
     if not re.fullmatch(r"[1-9][0-9]*", args.problem_id):
