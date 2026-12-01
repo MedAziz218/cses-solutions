@@ -8,10 +8,18 @@ import tempfile
 import time
 import unittest
 
+from tests.helpers import EXE_SUFFIX, ECHO_SOURCE, compile_program
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class RunTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.echo = compile_program(temp.name, "echo", ECHO_SOURCE)
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -31,9 +39,10 @@ class RunTests(unittest.TestCase):
         for number in range(3, 10):
             (inputs / f"{number}.txt").write_text(f"input {number}\n")
         (inputs / "02.txt").write_text("zero-padded input\n")
-        binary = self.root / "build/problems/1234/problem_1234"
+        binary = self.root / ("build/problems/1234/problem_1234" + EXE_SUFFIX)
         binary.parent.mkdir(parents=True)
-        binary.symlink_to(shutil.which("cat"))
+        shutil.copyfile(self.echo, binary)
+        binary.chmod(0o755)
 
     def run_problem(self, case=None, stdin=""):
         command = ["just", "run", "1234"]
@@ -139,8 +148,9 @@ class IncrementalBuildTests(unittest.TestCase):
         self.source.write_text('#include "value.hpp"\nint main() { return VALUE; }\n')
         self.header = self.root / "value.hpp"
         self.header.write_text('#define VALUE 0\n')
-        self.binary = self.root / "build/problems/1234/problem_1234"
-        self.object = self.root / "build/CMakeFiles/problem_1234.dir/main.cpp.o"
+        self.binary = self.root / ("build/problems/1234/problem_1234" + EXE_SUFFIX)
+        self.object = self.root / ("build/CMakeFiles/problem_1234.dir/main.cpp."
+                                   + ("obj" if os.name == "nt" else "o"))
         self.cache = self.root / "build/CMakeCache.txt"
 
     def just(self, *args):

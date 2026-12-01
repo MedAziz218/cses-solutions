@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 
@@ -36,6 +37,7 @@ def main():
     try:
         solution = resolve_solution(ROOT, args.problem_id, selected_variant(args.variant))
         command = editor_command(args.editor)
+        command[0] = shutil.which(command[0]) or command[0]
         # No shell evaluation; editor arguments and file paths stay separate.
         return subprocess.run(command + [str(solution.source)], cwd=ROOT).returncode
     except FileNotFoundError:

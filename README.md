@@ -27,6 +27,8 @@ scripts/
 └── submit.py               # Confirmed C++17 submission
 tests/
 ├── __init__.py             # Test discovery setup
+├── helpers.py              # Portable executable fixtures
+├── test_just.py            # Shell-free recipe and argument checks
 ├── test_open.py            # Editor shortcut checks
 ├── test_run.py             # Stdin and test-file run checks
 ├── test_submit.py          # Submission checks (mocked uploads)
@@ -211,8 +213,13 @@ Missing problems are reported, not automatically created; no build/login is need
 
 Prerequisites: `just`, Python 3.9+, CMake 3.16+, a C++17 compiler available as
 `c++`, and the backend for your CMake generator (typically GNU Make or Ninja).
-There is no project Makefile and there are no Python packages to install. An
-optional local `.env` avoids repeated credential prompts:
+There is no project Makefile and there are no Python packages to install.
+Recipes use `python3` on Linux/macOS and `python` on Windows. On Windows, `python`
+must run Python 3.9 or later. Just launches Python directly, so recipes do not
+require Bash, `sh`, or PowerShell. See [Windows setup](#windows-setup) for the
+native compiler setup.
+
+An optional local `.env` avoids repeated credential prompts:
 
 ```bash
 cp .env.example .env
@@ -253,6 +260,53 @@ To restore tests for just one existing problem:
 ```bash
 just download-tests 1068 YOUR_USERNAME
 # Or: python3 scripts/add_problem.py 1068 YOUR_USERNAME --tests-only
+```
+
+### Windows setup
+
+Run the commands in PowerShell or Command Prompt. WSL and Git Bash are not
+required.
+
+1. Install Just, Python, CMake, and Ninja. For example, with WinGet:
+
+   ```powershell
+   winget install --id Casey.Just -e
+   winget install --id Python.Python.3.13 -e
+   winget install --id Kitware.CMake -e
+   winget install --id Ninja-build.Ninja -e
+   ```
+
+2. Download and extract the x64 release of
+   [w64devkit](https://github.com/skeeto/w64devkit/releases). Add its `bin`
+   directory to your user `PATH`. This provides GCC, including `c++`. The
+   solutions use GCC headers such as `bits/stdc++.h`; MSVC is not supported.
+
+3. Open a new terminal. Ensure `just`, `python`, `cmake`, `ninja`, and `c++` are
+   on `PATH`. Select the single-configuration Ninja generator. In PowerShell:
+
+   ```powershell
+   $env:CMAKE_GENERATOR = "Ninja"
+   just configure
+   just build 1068
+   just check
+   ```
+
+   In Command Prompt, use `set CMAKE_GENERATOR=Ninja` instead. Set the generator
+   in each new terminal, or save `CMAKE_GENERATOR=Ninja` as a user environment
+   variable. If `build/` was configured with another generator or operating
+   system, run `just distclean` before configuring again.
+
+4. To restore official tests, optionally copy `.env.example` with
+   `Copy-Item .env.example .env`, edit your credentials, and run `just init`.
+   Restrict access to `.env` through Windows file permissions. Do not commit it.
+
+The shortcuts and variant selectors above work unchanged. For stdin in
+PowerShell, use a pipeline instead of `<` redirection:
+
+```powershell
+Get-Content problems/1068/in/1.txt | just run 1068
+# Or let the recipe open the input directly:
+just run 1068 1
 ```
 
 ## Run tests for a problem

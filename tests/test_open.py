@@ -20,6 +20,7 @@ class OpenProblemTests(unittest.TestCase):
         self.addCleanup(stack.close)
         stack.enter_context(patch.object(open_problem, "ROOT", self.root))
         stack.enter_context(patch.dict(os.environ, {}, clear=True))
+        stack.enter_context(patch.object(open_problem.shutil, "which", side_effect=lambda name: name))
 
     def test_default_and_standard_editor_variables(self):
         self.assertEqual(open_problem.editor_command(), ["code"])
@@ -52,6 +53,19 @@ class OpenProblemTests(unittest.TestCase):
             run.return_value.returncode = 0
             self.assertEqual(open_problem.main(), 0)
             run.assert_called_once_with(["vim", "-n", str(source)], cwd=self.root)
+
+    def test_resolves_editor_launcher_before_starting(self):
+        source = self.root / "problems/1069/main.cpp"
+        source.parent.mkdir(parents=True)
+        source.write_text("int main() {}\n")
+        launcher = str(self.root / "VS Code" / "bin" / "code.cmd")
+        with patch("sys.argv", ["open_problem.py", "1069"]), \
+                patch.object(open_problem.shutil, "which", return_value=launcher) as which, \
+                patch.object(open_problem.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            self.assertEqual(open_problem.main(), 0)
+            which.assert_called_once_with("code")
+            run.assert_called_once_with([launcher, str(source)], cwd=self.root)
 
     def test_open_named_variant(self):
         source = self.root / "problems/1069/rows.cpp"

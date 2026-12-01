@@ -4,7 +4,6 @@ import contextlib
 import io
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 import unittest
@@ -14,6 +13,7 @@ import zipfile
 import add_problem
 import cses_config
 import init as init_project
+from tests.helpers import ECHO_SOURCE, compile_program
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -204,6 +204,13 @@ class InitTests(unittest.TestCase):
 
 
 class TestRunnerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.echo = compile_program(temp.name, "echo", ECHO_SOURCE)
+        cls.failure = compile_program(temp.name, "failure", "int main() { return 1; }\n")
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -220,7 +227,7 @@ class TestRunnerTests(unittest.TestCase):
         if selection is not None:
             env["CSES_TEST_CASES"] = selection
         result = subprocess.run([
-            "cmake", f"-DPROG={program or shutil.which('cat')}",
+            "cmake", f"-DPROG={program or self.echo}",
             f"-DTEST_DIR={self.root}", f"-DBINARY_DIR={self.root}",
             "-P", str(ROOT / "cmake/test_runner.cmake"),
         ], env=env, capture_output=True, text=True)
@@ -259,7 +266,7 @@ class TestRunnerTests(unittest.TestCase):
         self.assertIn("init", text)
 
     def test_crash(self):
-        status, text = self.run_cases("1", shutil.which("false"))
+        status, text = self.run_cases("1", self.failure)
         self.assertNotEqual(status, 0)
         self.assertIn("crash: 1.txt", text)
 

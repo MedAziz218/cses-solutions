@@ -71,7 +71,7 @@ class Solution:
         directory = self.root / "build" / "problems" / self.problem_id
         if self.name != "main":
             directory /= "solutions"
-        return directory / self.target
+        return directory / (self.target + (".exe" if os.name == "nt" else ""))
 
 
 def default_variant(folder):

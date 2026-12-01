@@ -12,6 +12,7 @@ import zipfile
 
 import add_problem
 import variants
+from tests.helpers import EXE_SUFFIX
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -44,7 +45,7 @@ class SelectionTests(unittest.TestCase):
         solution = variants.resolve_solution(self.root, "1234", "rows-fast")
         self.assertEqual(solution.target, "problem_1234__rows-fast")
         self.assertEqual(solution.test_target, "test_1234__rows-fast")
-        self.assertEqual(solution.binary, self.root / "build/problems/1234/solutions/problem_1234__rows-fast")
+        self.assertEqual(solution.binary, self.root / ("build/problems/1234/solutions/problem_1234__rows-fast" + EXE_SUFFIX))
         self.assertEqual((self.folder / "main.cpp").read_text(), "original solution")
         self.assertEqual((self.folder / "CMakeLists.txt").read_text(), "# Existing problem configuration\n")
 
@@ -195,7 +196,7 @@ class VariantIntegrationTests(unittest.TestCase):
         self.add_rows()
         listing = self.just("list-variants", "1234")
         self.assertIn("main (default)", listing)
-        self.assertIn("problems/1234/rows.cpp", listing)
+        self.assertIn(str(Path("problems/1234/rows.cpp")), listing)
         self.assertEqual((self.folder / "main.cpp").read_bytes(), before)
         self.assertEqual((self.folder / "CMakeLists.txt").read_bytes(), config)
         self.assertEqual((self.folder.parent / "CMakeLists.txt").read_bytes(), registry)
@@ -255,13 +256,13 @@ class VariantIntegrationTests(unittest.TestCase):
 
     def test_added_removed_and_edited_variants_stay_incremental(self):
         self.just("build", "1234")
-        default = self.root / "build/problems/1234/problem_1234"
+        default = self.root / ("build/problems/1234/problem_1234" + EXE_SUFFIX)
         default_time = default.stat().st_mtime_ns
         source = self.add_rows()
         os.utime(source, (1, 1))
         self.just("variant=rows", "build", "1234")
         self.assertEqual(default.stat().st_mtime_ns, default_time)
-        binary = self.root / "build/problems/1234/solutions/problem_1234__rows"
+        binary = self.root / ("build/problems/1234/solutions/problem_1234__rows" + EXE_SUFFIX)
         stamp = self.root / "build/.configured"
         timestamps = (binary.stat().st_mtime_ns, stamp.stat().st_mtime_ns)
         self.just("variant=rows", "build", "1234")
@@ -318,8 +319,8 @@ class VariantIntegrationTests(unittest.TestCase):
     def test_default_recipe_builds_all_variants(self):
         self.add_rows()
         self.just()
-        self.assertTrue((self.root / "build/problems/1234/problem_1234").is_file())
-        self.assertTrue((self.root / "build/problems/1234/solutions/problem_1234__rows").is_file())
+        self.assertTrue((self.root / ("build/problems/1234/problem_1234" + EXE_SUFFIX)).is_file())
+        self.assertTrue((self.root / ("build/problems/1234/solutions/problem_1234__rows" + EXE_SUFFIX)).is_file())
 
 
 if __name__ == "__main__":
