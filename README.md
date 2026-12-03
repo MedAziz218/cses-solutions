@@ -27,6 +27,7 @@ scripts/
 ├── cses_config.py          # Local credential loading
 ├── open_problem.py         # Configurable editor shortcut
 ├── run_problem.py          # Stdin or selected test inputs
+├── test_runner.py          # Bounded test diagnostics and saved outputs
 ├── variants.py             # Create, list, and resolve named solutions
 └── submit.py               # Confirmed C++17 submission
 tests/
@@ -40,10 +41,11 @@ tests/
 ├── test_workspace.py       # Initialization and CLI integration
 ├── test_submit.py          # Submission checks (mocked uploads)
 ├── test_tooling.py         # Other offline regression checks
+├── test_test_runner.py     # Test diagnostics and failure classification
 └── test_variants.py        # Variant selection and build integration
 cmake/
 ├── problem_variants.cmake  # Automatic named targets
-└── test_runner.cmake       # Shared test runner
+└── test_runner.cmake       # Compatibility entry point for CMake test targets
 CMakeLists.txt
 justfile
 pyproject.toml              # Python version and tooling dependencies
@@ -109,6 +111,22 @@ filenames, pass the exact name: `just run 1069 02` selects `in/02.txt`;
 `02-09` selects zero-padded names. Descending ranges and missing/invalid cases
 are rejected. Range selection currently applies to `run`; `test` accepts names
 or comma-separated lists.
+
+Tests compare tokens, ignoring spaces, tabs, and line endings. Failures show the
+first five differing tokens in a colored table with expected/actual line numbers
+and total mismatch counts. Narrow terminals use stacked rows; colors are automatic
+on terminals and disabled with `NO_COLOR=1`. Reports remain plain text.
+For counted inputs with one nonempty row per query and one expected answer per
+line, the table also shows the corresponding input row. These are positional
+hints, assuming one answer per input row, not a problem-aware mapping. Other input
+formats get a bounded preview instead. Extra or missing output, crashes,
+10-second timeouts, and missing expected files have separate diagnostics.
+Input previews, stderr previews, and individual tokens are bounded.
+Full output, stderr, and a diagnostic summary are saved as `actual_<case>.txt`,
+`stderr_<case>.txt`, and `report_<case>.txt` under `build/problems/<id>/`, or
+`build/problems/<id>/solutions/<variant>/` for named variants. `just clean` removes
+these artifacts too. Just builds the selected executable and runs the Python test
+runner directly; existing CMake test targets use the same runner.
 
 Explicit redirection still works: `just run 1070 < problems/1070/in/1.txt`.
 Builds are incremental: configuration runs automatically for a fresh build or

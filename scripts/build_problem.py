@@ -45,14 +45,26 @@ def build_solution(root, solution=None, *, test=False, cases=""):
     configure(root)
     command = ["cmake", "--build", "build", "--parallel", os.environ.get("CSES_JOBS", "2")]
     if solution is not None:
-        command += ["--target", solution.test_target if test else solution.target]
+        command += ["--target", solution.target]
         print(f"Solution: {solution.problem_id}/{solution.name} ({solution.source.relative_to(root)})",
               file=sys.stderr, flush=True)
-    env = os.environ.copy()
-    if test:
-        env["CSES_TEST_CASES"] = cases
     print(shlex.join(command), flush=True)
-    subprocess.run(command, cwd=root, env=env, check=True)
+    subprocess.run(command, cwd=root, check=True)
+    if test:
+        if solution is None:
+            raise ValueError("Provide a solution to test.")
+        result_dir = root / "build" / "problems" / solution.problem_id
+        if solution.name != "main":
+            result_dir = result_dir / "solutions" / solution.name
+        runner = [sys.executable, str(root / "scripts/test_runner.py"),
+                  "--program", str(solution.binary), "--test-dir", str(solution.source.parent),
+                  "--result-dir", str(result_dir), "--cases=" + cases]
+        try:
+            subprocess.run(runner, cwd=root, check=True)
+        except subprocess.CalledProcessError:
+            selector = "v=" + solution.name
+            print(f"Rerun one case: just {selector} test {solution.problem_id} CASE", flush=True)
+            raise
 
 
 def problem_ids(root):
@@ -92,12 +104,16 @@ def main():
         elif args.action == "clean":
             if (ROOT / "build/CMakeCache.txt").is_file():
                 subprocess.run(["cmake", "--build", "build", "--target", "clean"], cwd=ROOT, check=True)
-            for output in (ROOT / "build").rglob("actual_*.txt"):
-                output.unlink()
+            for pattern in ("actual_*.txt", "stderr_*.txt", "report_*.txt"):
+                for output in (ROOT / "build").rglob(pattern):
+                    output.unlink()
         elif (ROOT / "build").exists():
             shutil.rmtree(ROOT / "build")
         return 0
-    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+    except subprocess.CalledProcessError:
+        # The compiler or test runner already printed the actionable diagnostics.
+        return 1
+    except (OSError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 

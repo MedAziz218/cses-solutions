@@ -133,6 +133,7 @@ class IncrementalBuildTests(unittest.TestCase):
         shutil.copyfile(ROOT / "scripts/run_problem.py", self.root / "scripts/run_problem.py")
         shutil.copyfile(ROOT / "scripts/variants.py", self.root / "scripts/variants.py")
         shutil.copyfile(ROOT / "scripts/build_problem.py", self.root / "scripts/build_problem.py")
+        shutil.copyfile(ROOT / "scripts/test_runner.py", self.root / "scripts/test_runner.py")
         (self.root / "cmake").mkdir()
         shutil.copyfile(ROOT / "cmake/problem_variants.cmake", self.root / "cmake/problem_variants.cmake")
         default = self.root / "problems/1234"
@@ -214,18 +215,20 @@ class IncrementalBuildTests(unittest.TestCase):
         problem = problems / "5678"
         problem.mkdir()
         (problem / "CMakeLists.txt").write_text(
-            'add_executable(problem_5678 "${CMAKE_SOURCE_DIR}/main.cpp")\n'
-            'add_custom_target(test_5678 COMMAND "${CMAKE_COMMAND}" -E echo '
-            '"NEW_PROBLEM_TEST" DEPENDS problem_5678)\n')
+            'add_executable(problem_5678 "${CMAKE_SOURCE_DIR}/main.cpp")\n')
         (problem / "main.cpp").write_text("// Complete problem folder\n")
+        (problem / "in").mkdir()
+        (problem / "out").mkdir()
+        (problem / "in/1.txt").write_text("")
+        (problem / "out/1.out").write_text("")
         # Simulate copying a problem whose files predate the configured build.
         os.utime(problem / "CMakeLists.txt", (1, 1))
         output = self.just("test", "5678")
         self.assertIn("RUN_FIXTURE_CONFIGURE", output)
-        self.assertIn("NEW_PROBLEM_TEST", output)
+        self.assertIn("1 passed, 0 failed out of 1 tests", output)
         repeated = self.just("test", "5678")
         self.assertNotIn("RUN_FIXTURE_CONFIGURE", repeated)
-        self.assertIn("NEW_PROBLEM_TEST", repeated)
+        self.assertIn("1 passed, 0 failed out of 1 tests", repeated)
         self.just("build", "5678")
         self.assertEqual(registry.read_text(), original_registry)
         shutil.rmtree(problem)
@@ -235,8 +238,13 @@ class IncrementalBuildTests(unittest.TestCase):
 
     def test_clean_and_distclean_recover(self):
         self.just("run", "1234")
+        artifacts = [self.binary.parent / f"{prefix}_1.txt"
+                     for prefix in ("actual", "stderr", "report")]
+        for path in artifacts:
+            path.write_text("saved test artifact")
         self.just("clean")
         self.assertFalse(self.binary.exists())
+        self.assertTrue(all(not path.exists() for path in artifacts))
         self.just("run", "1234")
         self.assertTrue(self.binary.is_file())
         self.just("distclean")

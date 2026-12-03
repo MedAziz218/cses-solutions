@@ -217,6 +217,17 @@ class VariantIntegrationTests(unittest.TestCase):
         self.assertEqual(result.read_text(), "rows\n")
         self.assertEqual(original.read_text(), "main\n")
 
+    def test_failed_just_test_has_no_build_error_cascade(self):
+        (self.folder / "out/1.out").write_text("wrong\n")
+        text = self.just("test", "1234", "1", expect=1)
+        self.assertIn("wrong answer", text)
+        self.assertIn("Expected", text)
+        self.assertIn("Actual", text)
+        self.assertIn("just v=main test 1234 CASE", text)
+        self.assertNotIn("CMake Error", text)
+        self.assertNotIn("CalledProcessError", text)
+        self.assertNotIn("Error 2", text)
+
     def test_alias_and_conflicting_selectors(self):
         self.add_rows()
         output = self.just("v=rows", "run", "1234", "1,2")
